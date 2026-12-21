@@ -135,7 +135,7 @@ function render() {
   topbar.innerHTML = `
     <div>
       <h1>Talamu</h1>
-      <p class="subtitle">Four players, two teams. The random lanu suit beats every other card.</p>
+      <p class="subtitle">Four players, two teams, sitting around a fala. The random lanu suit beats every other card.</p>
     </div>
   `;
 
