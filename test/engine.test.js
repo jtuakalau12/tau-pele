@@ -98,20 +98,13 @@ test("a player must follow the led suit", () => {
   assert.equal(isLegalPlay(hand, 1, card("2", "spades")), false);
 });
 
-test("lanu cannot be led until it is broken, unless the leader holds only lanu", () => {
+test("lanu may be led even when the leader holds other suits", () => {
   const mixed = handWith({
     hands: [[card("3", "hearts"), card("4", "clubs")], [], [], []],
     lanu: "hearts",
     lanuBroken: false,
   });
-  assert.deepEqual(legalPlays(mixed, 0), [card("4", "clubs")]);
-
-  const onlyLanu = handWith({
-    hands: [[card("3", "hearts"), card("K", "hearts")], [], [], []],
-    lanu: "hearts",
-    lanuBroken: false,
-  });
-  assert.equal(legalPlays(onlyLanu, 0).length, 2);
+  assert.deepEqual(legalPlays(mixed, 0), [card("3", "hearts"), card("4", "clubs")]);
 });
 
 test("the highest lanu wins, otherwise the highest card of the suit led", () => {

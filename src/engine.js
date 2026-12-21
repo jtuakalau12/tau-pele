@@ -174,11 +174,7 @@ export function legalPlays(hand, seat) {
   const cards = hand.hands[seat];
   const lead = ledSuit(hand);
 
-  if (!lead) {
-    const nonLanu = cards.filter((card) => card.suit !== hand.lanu);
-    if (!hand.lanuBroken && nonLanu.length > 0) return nonLanu;
-    return [...cards];
-  }
+  if (!lead) return [...cards];
 
   if (hasSuit(cards, lead)) {
     return cards.filter((card) => card.suit === lead);
@@ -263,9 +259,6 @@ export function playCard(match, seat, card) {
 export function explainIllegalPlay(hand, seat, card) {
   if (hand.turn !== seat) return "Wait for your turn.";
   const lead = ledSuit(hand);
-  if (!lead && !hand.lanuBroken && card.suit === hand.lanu && hasSuit(hand.hands[seat], hand.lanu) && hand.hands[seat].some((held) => held.suit !== hand.lanu)) {
-    return "Lanu cannot be led until it is broken.";
-  }
   if (lead && hasSuit(hand.hands[seat], lead) && card.suit !== lead) {
     return `Follow ${suitById(lead).name}.`;
   }

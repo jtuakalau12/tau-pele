@@ -82,8 +82,8 @@ function turnMessage(match) {
   }
   if (hand.turn === 0 && !state.watchOnly) {
     const lanu = suitById(hand.lanu);
-    if (hand.currentTrick.length === 0 && !hand.lanuBroken) {
-      return `Your lead. Lanu is ${lanu.name}, and it stays unbroken until someone trumps.`;
+    if (hand.currentTrick.length === 0) {
+      return `Your lead. Lanu is ${lanu.name}, and you may lead it.`;
     }
     return "Your turn.";
   }
@@ -146,7 +146,7 @@ function render() {
     lanuBanner.innerHTML = `
       <span>Lanu</span>
       <strong class="${lanu.color}">${lanu.symbol} ${lanu.name}</strong>
-      <span>${match.hand.lanuBroken ? "Broken — lanu may be led" : "Unbroken — lanu may not be led yet"}</span>
+      <span>Priority suit — lanu may be led</span>
     `;
   } else {
     lanuBanner.innerHTML = `<span>Lanu</span><strong>Waiting for the deal</strong>`;
@@ -287,7 +287,7 @@ function render() {
       <li>One suit is chosen at random. That lanu is the priority suit and beats every other suit.</li>
       <li>Follow the led suit if you can. If you cannot, play any card, including lanu.</li>
       <li>The highest lanu wins the trick. If nobody played lanu, the highest card of the suit led wins. Ace is high.</li>
-      <li>Lanu cannot be led until it is broken, unless the leader holds only lanu.</li>
+      <li>Lanu may be led, and a lanu card beats every card of the other suits.</li>
       <li>The four cards of a won trick are laid face up, side by side, in front of the player who won it.</li>
       <li>The hand ends as soon as a team takes 7 tricks.</li>
     </ul>
