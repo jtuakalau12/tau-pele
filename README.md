@@ -1,6 +1,6 @@
 # Talamu
 
-Talamu is a four-player partnership card game, played 2 vs 2 on a fala. It is close to Spades and Whist: players take tricks, and one randomly chosen suit, the lanu, beats every other suit.
+Talamu is a four-player partnership card game, played 2 vs 2. It is close to Spades and Whist: players take tricks, and one randomly chosen suit, the lanu, beats every other suit.
 
 ## Rules on this table
 
