@@ -93,7 +93,7 @@ h1 {
 .table {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(120px, 0.8fr) minmax(220px, 1.2fr) minmax(120px, 0.8fr);
+  grid-template-columns: minmax(160px, 1fr) minmax(220px, 1fr) minmax(160px, 1fr);
   grid-template-areas:
     "partner partner partner"
     "left trick right"
@@ -118,7 +118,69 @@ h1 {
 .seat.partner { grid-area: partner; }
 .seat.left { grid-area: left; justify-content: center; }
 .seat.right { grid-area: right; justify-content: center; }
+
+.seat.left .back,
+.seat.right .back {
+  width: 34px;
+  height: 48px;
+}
+
+.seat.left .backs,
+.seat.right .backs {
+  max-width: 118px;
+}
+
+.seat-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
 .seat.you { grid-area: you; }
+
+.won-tricks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 8px;
+  min-height: 46px;
+  width: 100%;
+  padding: 2px 0;
+}
+
+.seat.left .won-tricks,
+.seat.right .won-tricks {
+  flex-direction: column;
+  flex-wrap: nowrap;
+  width: auto;
+  align-items: center;
+}
+
+.won-trick {
+  display: flex;
+  gap: 3px;
+}
+
+.card.laid {
+  width: 28px;
+  height: 40px;
+  padding: 3px 4px;
+  border-radius: 5px;
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.18);
+}
+
+.card.laid .rank {
+  font-size: 0.72rem;
+}
+
+.card.laid .suit {
+  font-size: 0.85rem;
+}
+
+.card.laid.lanu {
+  box-shadow: 0 0 0 1px var(--gold), 0 2px 0 rgba(0, 0, 0, 0.18);
+}
 
 .seat-name {
   display: flex;
@@ -345,6 +407,17 @@ button.card:disabled {
     height: 60px;
   }
 
+  .seat.left .back,
+  .seat.right .back {
+    width: 28px;
+    height: 40px;
+  }
+
+  .seat.left .backs,
+  .seat.right .backs {
+    max-width: 72px;
+  }
+
   .backs .back:nth-child(n + 5) {
     display: none;
   }
@@ -360,5 +433,22 @@ button.card:disabled {
 
   .trick {
     height: 190px;
+  }
+
+  .seat-row {
+    flex-direction: column;
+  }
+
+  .seat.left .won-tricks,
+  .seat.right .won-tricks {
+    flex-direction: row;
+    flex-wrap: wrap;
+    max-width: 100%;
+  }
+
+  .card.laid {
+    width: 22px;
+    height: 32px;
+    padding: 2px 3px;
   }
 }

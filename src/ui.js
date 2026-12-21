@@ -26,10 +26,10 @@ function seatClass(seat) {
   return ["you", "left", "partner", "right"][seat];
 }
 
-function cardFace(card, lanu) {
+function cardFace(card, lanu, extraClass = "") {
   const suit = suitById(card.suit);
   const face = document.createElement("div");
-  face.className = `card locked ${suit.color}${card.suit === lanu ? " lanu" : ""}`;
+  face.className = `card locked ${suit.color}${card.suit === lanu ? " lanu" : ""}${extraClass ? ` ${extraClass}` : ""}`;
   face.setAttribute("aria-label", `${card.rank} of ${suit.name}`);
   face.innerHTML = `<span class="rank">${card.rank}</span><span class="suit">${suit.symbol}</span>`;
   return face;
@@ -96,6 +96,33 @@ function visibleTrick(hand) {
   return hand.currentTrick;
 }
 
+function collectedTricks(hand) {
+  if (state.shownTrick.length > 0) return hand.completedTricks.slice(0, -1);
+  return hand.completedTricks;
+}
+
+function renderWonTricks(hand, seat) {
+  const won = collectedTricks(hand).filter((trick) => trick.winner === seat);
+  const pile = document.createElement("div");
+  pile.className = "won-tricks";
+  pile.setAttribute("aria-label", `${SEATS[seat].name} has won ${won.length} ${won.length === 1 ? "trick" : "tricks"}`);
+
+  if (won.length === 0) return pile;
+
+  for (const trick of won) {
+    const row = document.createElement("div");
+    row.className = "won-trick";
+    row.title = trick.plays
+      .map((play) => `${play.card.rank} of ${suitById(play.card.suit).name}`)
+      .join(", ");
+    for (const play of trick.plays) {
+      row.append(cardFace(play.card, hand.lanu, "laid"));
+    }
+    pile.append(row);
+  }
+  return pile;
+}
+
 function render() {
   const match = state.match;
   app.innerHTML = "";
@@ -145,11 +172,11 @@ function render() {
       const waiting = match.hand.status === "playing" && match.hand.turn === seat.id && state.shownTrick.length === 0;
       name.className = `seat-name${waiting ? " active" : ""}`;
       name.innerHTML = `<span>${seat.name}</span><span class="team-pill">${TEAM_NAMES[seat.team]}</span>`;
-      seatEl.append(name);
-
+      const pile = renderWonTricks(match.hand, seat.id);
+      let cards;
       if (seat.id === 0 && !state.watchOnly) {
-        const handEl = document.createElement("div");
-        handEl.className = "hand";
+        cards = document.createElement("div");
+        cards.className = "hand";
         const legal = new Set(
           legalPlays(match.hand, 0).map((card) => `${card.rank}${card.suit}`),
         );
@@ -159,7 +186,7 @@ function render() {
             match.hand.turn === 0 &&
             !state.busy &&
             state.shownTrick.length === 0;
-          handEl.append(
+          cards.append(
             cardButton(card, {
               playable,
               lanu: match.hand.lanu,
@@ -168,9 +195,19 @@ function render() {
             }),
           );
         }
-        seatEl.append(handEl);
       } else {
-        seatEl.append(renderBacks(match.hand.hands[seat.id].length));
+        cards = renderBacks(match.hand.hands[seat.id].length);
+      }
+
+      if (seat.id === 0 || seat.id === 2) {
+        if (seat.id === 0) seatEl.append(pile, name, cards);
+        else seatEl.append(name, cards, pile);
+      } else {
+        const row = document.createElement("div");
+        row.className = "seat-row";
+        if (seat.id === 1) row.append(cards, pile);
+        else row.append(pile, cards);
+        seatEl.append(name, row);
       }
       table.append(seatEl);
     }
@@ -219,7 +256,7 @@ function render() {
     score.className = "score";
     score.innerHTML = `
       <div>${TEAM_NAMES[team]} · partners ${team === 0 ? "You and Partner" : "Left and Right"}</div>
-      <strong>${tricks[team]} tricks</strong>
+      <strong>${tricks[team]} ${tricks[team] === 1 ? "trick" : "tricks"}</strong>
       <div>${handsWon[team]} hands · first to 7 tricks wins the hand, first to 3 hands wins the match</div>
     `;
     scores.append(score);
@@ -251,6 +288,7 @@ function render() {
       <li>Follow the led suit if you can. If you cannot, play any card, including lanu.</li>
       <li>The highest lanu wins the trick. If nobody played lanu, the highest card of the suit led wins. Ace is high.</li>
       <li>Lanu cannot be led until it is broken, unless the leader holds only lanu.</li>
+      <li>The four cards of a won trick are laid face up, side by side, in front of the player who won it.</li>
       <li>The hand ends as soon as a team takes 7 tricks.</li>
     </ul>
   `;
