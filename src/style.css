@@ -1,0 +1,710 @@
+:root {
+  --felt: #0d3b2e;
+  --felt-deep: #08261e;
+  --rail: #6b3a22;
+  --cream: #f6efe2;
+  --ink: #1c1712;
+  --gold: #e2b657;
+  --red: #b42318;
+  --muted: #d7cbb8;
+  --panel: rgba(8, 22, 18, 0.72);
+  font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Times New Roman", serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  width: 100%;
+  min-height: 100%;
+  background: radial-gradient(circle at top, #1d5a45 0%, var(--felt) 42%, var(--felt-deep) 100%);
+  color: var(--cream);
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  min-height: 100dvh;
+}
+
+button {
+  font: inherit;
+}
+
+#app {
+  width: 100%;
+  min-height: 100dvh;
+}
+
+.shell {
+  width: 100%;
+  max-width: none;
+  min-height: 100dvh;
+  margin: 0;
+  padding: clamp(10px, 1.6vw, 24px);
+  display: flex;
+  flex-direction: column;
+}
+
+.topbar {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  align-items: flex-start;
+  margin-bottom: 12px;
+}
+
+h1 {
+  margin: 0;
+  font-size: clamp(1.45rem, 2.4vw, 2rem);
+  letter-spacing: 0.04em;
+}
+
+.subtitle {
+  margin: 4px 0 0;
+  color: var(--muted);
+}
+
+.lanu-banner {
+  min-width: 180px;
+  padding: 10px 14px;
+  border: 1px solid rgba(226, 182, 87, 0.45);
+  border-radius: 14px;
+  background: var(--panel);
+  text-align: right;
+}
+
+.lanu-banner strong {
+  display: block;
+  font-size: 1.35rem;
+}
+
+.lanu-banner .red,
+.card.red {
+  color: var(--red);
+}
+
+.lanu-banner .red {
+  color: #ff8d84;
+}
+
+.message {
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.35);
+}
+
+.table {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(160px, 1fr) minmax(220px, 1fr) minmax(160px, 1fr);
+  grid-template-areas:
+    "partner partner partner"
+    "left trick right"
+    "you you you";
+  gap: 12px;
+  width: 100%;
+  flex: 1 1 auto;
+  min-height: min(58dvh, 680px);
+  padding: clamp(10px, 1.4vw, 18px) clamp(8px, 1.4vw, 16px);
+  border: 10px solid var(--rail);
+  border-radius: 28px;
+  background: radial-gradient(circle at center, #146047 0%, #0c3d30 70%);
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.06), 0 18px 40px rgba(0, 0, 0, 0.28);
+}
+
+.seat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.seat.partner { grid-area: partner; }
+.seat.left { grid-area: left; justify-content: center; }
+.seat.right { grid-area: right; justify-content: center; }
+
+.seat.left .back,
+.seat.right .back {
+  width: 34px;
+  height: 48px;
+}
+
+.seat.left .backs,
+.seat.right .backs {
+  max-width: 118px;
+}
+
+.seat-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.seat.you { grid-area: you; }
+
+.won-tricks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 8px;
+  min-height: 0;
+  width: 100%;
+  padding: 2px 0;
+}
+
+.won-tricks:not(:empty) {
+  min-height: 36px;
+}
+
+.seat.left .won-tricks,
+.seat.right .won-tricks {
+  flex-direction: column;
+  flex-wrap: nowrap;
+  width: auto;
+  align-items: center;
+}
+
+.won-trick {
+  display: flex;
+  gap: 3px;
+}
+
+.card.laid {
+  width: 28px;
+  height: 40px;
+  padding: 3px 4px;
+  border-radius: 5px;
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.18);
+}
+
+.card.laid .rank {
+  font-size: 0.72rem;
+}
+
+.card.laid .suit {
+  font-size: 0.85rem;
+}
+
+.card.laid.lanu {
+  box-shadow: 0 0 0 1px var(--gold), 0 2px 0 rgba(0, 0, 0, 0.18);
+}
+
+.seat-name {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.28);
+  font-size: 0.95rem;
+}
+
+.seat-name.active {
+  outline: 2px solid var(--gold);
+}
+
+.team-pill {
+  font-size: 0.75rem;
+  color: var(--gold);
+}
+
+.backs {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  flex-wrap: wrap;
+}
+
+.back,
+.card {
+  width: clamp(44px, 4.2vw, 58px);
+  height: clamp(62px, 5.9vw, 82px);
+  border-radius: 8px;
+}
+
+.back {
+  background: linear-gradient(135deg, #8d2f2f, #5c1d1d);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+}
+
+.back-count {
+  margin-left: 4px;
+  font-size: 0.9rem;
+}
+
+.hand {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  width: 100%;
+}
+
+.card {
+  position: relative;
+  border: 1px solid #d9cbb3;
+  background: #fffdf8;
+  color: var(--ink);
+  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.18);
+  padding: 6px;
+  text-align: left;
+}
+
+button.card {
+  cursor: pointer;
+}
+
+.card.lanu {
+  box-shadow: 0 0 0 2px var(--gold), 0 4px 0 rgba(0, 0, 0, 0.18);
+}
+
+button.card:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+.card .rank {
+  display: block;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.card .suit {
+  display: block;
+  font-size: 1.35rem;
+  line-height: 1.1;
+}
+
+.trick {
+  grid-area: trick;
+  position: relative;
+  width: min(240px, 100%);
+  height: 210px;
+  margin: auto;
+}
+
+.trick .played {
+  position: absolute;
+}
+
+.trick .played.you {
+  left: 50%;
+  bottom: 0;
+  transform: translateX(-50%);
+}
+
+.trick .played.partner {
+  left: 50%;
+  top: 0;
+  transform: translateX(-50%);
+}
+
+.trick .played.left {
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.trick .played.right {
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.scoreboard {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.score {
+  flex: 1;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--panel);
+}
+
+.score strong {
+  display: block;
+  font-size: 1.4rem;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.actions button,
+.dialog button {
+  border: 0;
+  border-radius: 999px;
+  padding: 10px 16px;
+  background: var(--gold);
+  color: #2a1d08;
+  cursor: pointer;
+}
+
+.actions button.secondary {
+  background: transparent;
+  color: var(--cream);
+  border: 1px solid rgba(246, 239, 226, 0.35);
+}
+
+.rules {
+  margin-top: 16px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: var(--panel);
+  color: var(--muted);
+}
+
+.rules h2 {
+  margin: 0 0 8px;
+  color: var(--cream);
+  font-size: 1.1rem;
+}
+
+.rules ul {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(4, 16, 12, 0.62);
+  z-index: 3;
+  border-radius: 16px;
+}
+
+.dialog {
+  width: min(420px, calc(100% - 32px));
+  padding: 22px;
+  border-radius: 18px;
+  background: #12382c;
+  text-align: center;
+  border: 1px solid rgba(226, 182, 87, 0.4);
+}
+
+.dialog h2 {
+  margin-top: 0;
+}
+
+@media (min-width: 1100px) and (min-height: 860px) {
+  .back,
+  .card {
+    width: 62px;
+    height: 88px;
+  }
+
+  .trick {
+    width: min(300px, 100%);
+    height: 250px;
+  }
+
+  .card.laid {
+    width: 34px;
+    height: 48px;
+  }
+}
+
+@media (max-height: 840px) and (min-width: 761px) {
+  .shell {
+    padding: 10px 14px 14px;
+  }
+
+  .topbar {
+    margin-bottom: 8px;
+  }
+
+  .message {
+    margin-bottom: 8px;
+  }
+
+  .table {
+    min-height: 0;
+    gap: 8px;
+  }
+
+  .back,
+  .card {
+    width: 48px;
+    height: 68px;
+  }
+
+  .trick {
+    height: 190px;
+  }
+
+  .scoreboard,
+  .actions {
+    margin-top: 8px;
+  }
+}
+
+@media (max-width: 760px) {
+  .shell {
+    padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+  }
+
+  .topbar {
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+
+  .subtitle {
+    font-size: 0.86rem;
+  }
+
+  .lanu-banner {
+    min-width: 0;
+    padding: 6px 10px;
+  }
+
+  .lanu-banner strong {
+    font-size: 1.05rem;
+  }
+
+  .message {
+    margin-bottom: 8px;
+    padding: 6px 10px;
+    font-size: 0.92rem;
+  }
+
+  .table {
+    grid-template-columns: 1fr 1fr;
+    grid-template-areas:
+      "partner partner"
+      "left right"
+      "trick trick"
+      "you you";
+    gap: 6px;
+    min-height: 0;
+    flex: 1 1 auto;
+    padding: 10px 8px 8px;
+    border-width: 6px;
+    border-radius: 18px;
+  }
+
+  .seat {
+    gap: 4px;
+  }
+
+  .won-tricks {
+    gap: 4px;
+  }
+
+  .back,
+  .card {
+    width: 36px;
+    height: 52px;
+  }
+
+  .card {
+    padding: 4px;
+  }
+
+  .card .suit {
+    font-size: 1.05rem;
+  }
+
+  .seat.left .back,
+  .seat.right .back {
+    width: 28px;
+    height: 40px;
+  }
+
+  .seat.left .backs,
+  .seat.right .backs {
+    max-width: 72px;
+  }
+
+  .backs .back:nth-child(n + 5) {
+    display: none;
+  }
+
+  .topbar,
+  .scoreboard {
+    flex-direction: column;
+  }
+
+  .lanu-banner {
+    text-align: left;
+  }
+
+  .trick {
+    width: min(220px, 100%);
+    height: 142px;
+  }
+
+  .scoreboard,
+  .actions,
+  .rules {
+    margin-top: 8px;
+  }
+
+  .score {
+    padding: 8px 10px;
+  }
+
+  .score strong {
+    font-size: 1.15rem;
+  }
+
+  .seat-row {
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .seat.left .won-tricks,
+  .seat.right .won-tricks {
+    flex-direction: row;
+    flex-wrap: wrap;
+    max-width: 100%;
+  }
+
+  .card.laid {
+    width: 22px;
+    height: 32px;
+    padding: 2px 3px;
+  }
+
+  .table:empty {
+    min-height: min(46dvh, 340px);
+  }
+}
+
+@media (max-width: 760px) and (max-height: 780px) {
+  .subtitle {
+    display: none;
+  }
+
+  .trick {
+    height: 118px;
+  }
+
+  .table {
+    gap: 4px;
+    padding: 8px 6px 6px;
+  }
+
+  .back,
+  .card {
+    width: 34px;
+    height: 48px;
+  }
+}
+
+.table:empty {
+  min-height: min(56dvh, 520px);
+}
+
+@media (max-height: 520px) {
+  .shell {
+    padding: 4px 8px;
+  }
+
+  .subtitle {
+    display: none;
+  }
+
+  .topbar,
+  .scoreboard {
+    flex-direction: row;
+    margin-bottom: 4px;
+    align-items: center;
+  }
+
+  .lanu-banner {
+    text-align: right;
+  }
+
+  .table {
+    grid-template-columns: minmax(88px, 1fr) minmax(150px, 1.3fr) minmax(88px, 1fr);
+    grid-template-areas:
+      "partner partner partner"
+      "left trick right"
+      "you you you";
+  }
+
+  h1 {
+    font-size: 1.2rem;
+  }
+
+  .lanu-banner {
+    min-width: 0;
+    padding: 4px 8px;
+  }
+
+  .lanu-banner strong {
+    font-size: 1rem;
+  }
+
+  .message {
+    margin-bottom: 4px;
+    padding: 4px 8px;
+  }
+
+  .table {
+    min-height: 0;
+    gap: 2px;
+    padding: 4px 6px;
+    border-width: 5px;
+    border-radius: 14px;
+  }
+
+  .seat {
+    gap: 2px;
+  }
+
+  .back,
+  .card {
+    width: 32px;
+    height: 40px;
+    padding: 3px;
+  }
+
+  .card .suit {
+    font-size: 0.95rem;
+  }
+
+  .seat.left .back,
+  .seat.right .back {
+    width: 16px;
+    height: 22px;
+  }
+
+  .seat.left .backs,
+  .seat.right .backs {
+    max-width: none;
+    flex-wrap: nowrap;
+  }
+
+  .backs .back:nth-child(n + 6) {
+    display: none;
+  }
+
+  .trick {
+    width: min(180px, 100%);
+    height: 90px;
+  }
+
+  .scoreboard,
+  .actions,
+  .rules {
+    margin-top: 6px;
+  }
+}
