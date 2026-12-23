@@ -312,6 +312,69 @@ button.card:disabled {
   transform: translateY(-50%);
 }
 
+.table.smash-hit {
+  animation: table-smash 420ms ease-out;
+}
+
+.trick .card.smash {
+  z-index: 4;
+  animation: lanu-smash 520ms cubic-bezier(0.18, 1.25, 0.32, 1) both;
+}
+
+.trick .card.smash::after {
+  content: "";
+  position: absolute;
+  inset: -8px;
+  border-radius: 12px;
+  border: 3px solid rgba(255, 176, 64, 0.95);
+  box-shadow: 0 0 16px rgba(255, 120, 32, 0.7);
+  pointer-events: none;
+  animation: smash-ring 520ms ease-out both;
+}
+
+@keyframes lanu-smash {
+  0% {
+    transform: translateY(-26px) scale(1.42) rotate(-9deg);
+    box-shadow: 0 0 0 3px #ffb347, 0 16px 22px rgba(255, 110, 24, 0.55);
+  }
+  58% {
+    transform: translateY(5px) scale(0.92) rotate(2deg);
+  }
+  100% {
+    transform: none;
+  }
+}
+
+@keyframes smash-ring {
+  0% {
+    transform: scale(0.45);
+    opacity: 0.95;
+  }
+  100% {
+    transform: scale(1.7);
+    opacity: 0;
+  }
+}
+
+@keyframes table-smash {
+  0% { transform: translateY(0); }
+  28% { transform: translateY(4px) rotate(-0.35deg); }
+  55% { transform: translateY(-2px) rotate(0.3deg); }
+  100% { transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .table.smash-hit,
+  .trick .card.smash,
+  .trick .card.smash::after {
+    animation: none;
+  }
+
+  .trick .card.smash::after {
+    display: none;
+  }
+}
+
 .scoreboard {
   display: flex;
   justify-content: space-between;
