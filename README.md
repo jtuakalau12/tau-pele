@@ -1,5 +1,7 @@
 # Talamu
 
+Play the public table at https://jtuakalau12.github.io/tau-pele/. No sign-in is required.
+
 Talamu is a four-player partnership card game, played 2 vs 2. It is close to Spades and Whist: players take tricks, and one randomly chosen suit, the lanu, beats every other suit.
 
 ## Rules on this table
@@ -22,7 +24,7 @@ There is no bidding.
 
 Anyone can open the public table at https://jtuakalau12.github.io/tau-pele/. No sign-in is required. **Play with bots** seats you with a partner against two opponents. **Watch four bots** plays the hand out on its own.
 
-Each browser deals its own match. This table does not yet seat friends in the same hand.
+GitHub Pages publishes this table from the `main` branch. Each browser deals its own match. This table does not yet seat friends in the same hand.
 
 ## Play locally
 

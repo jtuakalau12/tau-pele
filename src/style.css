@@ -612,6 +612,29 @@ button.card:disabled {
   min-height: min(56dvh, 520px);
 }
 
+.table-prompt {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  padding: 24px;
+  text-align: center;
+  color: var(--cream);
+  font-size: clamp(1rem, 2.4vw, 1.35rem);
+  pointer-events: none;
+}
+
+#app > p,
+noscript p {
+  margin: 24px;
+}
+
+#app a,
+noscript a {
+  color: var(--gold);
+}
+
 @media (max-height: 520px) {
   .shell {
     padding: 4px 8px;
