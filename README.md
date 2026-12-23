@@ -18,11 +18,17 @@ Talamu is a four-player partnership card game, played 2 vs 2. It is close to Spa
 
 There is no bidding.
 
-## Play
+## Play online
+
+Anyone can open the public table at https://jtuakalau12.github.io/tau-pele/. No sign-in is required. **Play with bots** seats you with a partner against two opponents. **Watch four bots** plays the hand out on its own.
+
+Each browser deals its own match. This table does not yet seat friends in the same hand.
+
+## Play locally
 
 ```bash
 npm test
 npm start
 ```
 
-Open `http://127.0.0.1:4173`. **Play with bots** seats you with a partner against two opponents. **Watch four bots** plays the hand out on its own.
+Open `http://127.0.0.1:4173`.
