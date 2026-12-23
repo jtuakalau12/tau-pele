@@ -245,6 +245,13 @@ function render() {
     }
   }
 
+  if (!match?.hand) {
+    const prompt = document.createElement("p");
+    prompt.className = "table-prompt";
+    prompt.textContent = "Choose Play with bots to deal the first hand.";
+    table.append(prompt);
+  }
+
   shell.append(table);
 
   const scores = document.createElement("div");
