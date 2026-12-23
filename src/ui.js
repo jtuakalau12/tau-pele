@@ -110,15 +110,19 @@ function renderWonTricks(hand, seat) {
   if (won.length === 0) return pile;
 
   for (const trick of won) {
-    const row = document.createElement("div");
-    row.className = "won-trick";
-    row.title = trick.plays
+    const stack = document.createElement("div");
+    stack.className = "won-trick";
+    stack.title = trick.plays
       .map((play) => `${play.card.rank} of ${suitById(play.card.suit).name}`)
       .join(", ");
-    for (const play of trick.plays) {
-      row.append(cardFace(play.card, hand.lanu, "laid"));
+    stack.setAttribute("aria-label", "Covered trick");
+    for (let i = 0; i < trick.plays.length; i += 1) {
+      const back = document.createElement("div");
+      back.className = "back covered";
+      back.style.setProperty("--cover", String(i));
+      stack.append(back);
     }
-    pile.append(row);
+    pile.append(stack);
   }
   return pile;
 }
@@ -295,7 +299,7 @@ function render() {
       <li>Follow the led suit if you can. If you cannot, play any card, including lanu.</li>
       <li>The highest lanu wins the trick. If nobody played lanu, the highest card of the suit led wins. Ace is high.</li>
       <li>Lanu may be led, and a lanu card beats every card of the other suits.</li>
-      <li>The four cards of a won trick are laid face up, side by side, in front of the player who won it.</li>
+      <li>Each won trick is covered and stacked. Those stacks sit side by side in front of the player who won them.</li>
       <li>The hand ends as soon as a team takes 7 tricks.</li>
     </ul>
   `;

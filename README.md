@@ -14,7 +14,7 @@ Talamu is a four-player partnership card game, played 2 vs 2. It is close to Spa
 - Follow the led suit if you can. If you cannot, play any card.
 - The highest lanu wins the trick. If no lanu was played, the highest card of the suit led wins. Ace is high.
 - Lanu may be led. A lanu card beats every card of the other suits.
-- The four cards of a won trick are laid face up, side by side, in front of the player who won it.
+- Each won trick is covered and stacked. Those stacks sit side by side in front of the player who won them.
 - A team wins the hand as soon as it takes 7 tricks. Partners add their tricks together.
 - The first team to win 3 hands wins the match.
 

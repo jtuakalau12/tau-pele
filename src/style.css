@@ -164,35 +164,29 @@ h1 {
 
 .seat.left .won-tricks,
 .seat.right .won-tricks {
-  flex-direction: column;
-  flex-wrap: nowrap;
+  flex-direction: row;
+  flex-wrap: wrap;
   width: auto;
+  max-width: 100%;
   align-items: center;
 }
 
 .won-trick {
-  display: flex;
-  gap: 3px;
+  position: relative;
+  width: 34px;
+  height: 48px;
+  flex: 0 0 auto;
 }
 
-.card.laid {
+.back.covered,
+.seat .back.covered {
+  position: absolute;
+  left: calc(var(--cover) * 2px);
+  top: calc(var(--cover) * 2px);
   width: 28px;
   height: 40px;
-  padding: 3px 4px;
   border-radius: 5px;
-  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.18);
-}
-
-.card.laid .rank {
-  font-size: 0.72rem;
-}
-
-.card.laid .suit {
-  font-size: 0.85rem;
-}
-
-.card.laid.lanu {
-  box-shadow: 0 0 0 1px var(--gold), 0 2px 0 rgba(0, 0, 0, 0.18);
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.28);
 }
 
 .seat-name {
@@ -415,10 +409,6 @@ button.card:disabled {
     height: 250px;
   }
 
-  .card.laid {
-    width: 34px;
-    height: 48px;
-  }
 }
 
 @media (max-height: 840px) and (min-width: 761px) {
@@ -576,10 +566,15 @@ button.card:disabled {
     max-width: 100%;
   }
 
-  .card.laid {
+  .won-trick {
+    width: 28px;
+    height: 40px;
+  }
+
+  .back.covered,
+  .seat .back.covered {
     width: 22px;
     height: 32px;
-    padding: 2px 3px;
   }
 
   .table:empty {
@@ -729,5 +724,16 @@ noscript a {
   .actions,
   .rules {
     margin-top: 6px;
+  }
+
+  .won-trick {
+    width: 26px;
+    height: 36px;
+  }
+
+  .back.covered,
+  .seat .back.covered {
+    width: 20px;
+    height: 28px;
   }
 }
