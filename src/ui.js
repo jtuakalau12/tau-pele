@@ -20,6 +20,7 @@ const state = {
   watchOnly: false,
   timer: null,
   shownTrick: [],
+  smash: null,
 };
 
 function seatClass(seat) {
@@ -218,13 +219,17 @@ function render() {
 
     const trick = document.createElement("div");
     trick.className = "trick";
+    let smashShown = false;
     for (const play of visibleTrick(match.hand)) {
       const slot = document.createElement("div");
       slot.className = `played ${seatClass(play.seat)}`;
-      slot.append(cardFace(play.card, match.hand.lanu));
+      const smash = isSmashPlay(play);
+      slot.append(cardFace(play.card, match.hand.lanu, smash ? "smash" : ""));
+      if (smash) smashShown = true;
       trick.append(slot);
     }
     table.append(trick);
+    if (smashShown) table.classList.add("smash-hit");
 
     if (match.hand.status === "hand_over" && state.shownTrick.length === 0) {
       const overlay = document.createElement("div");
@@ -299,6 +304,7 @@ function render() {
       <li>Follow the led suit if you can. If you cannot, play any card, including lanu.</li>
       <li>The highest lanu wins the trick. If nobody played lanu, the highest card of the suit led wins. Ace is high.</li>
       <li>Lanu may be led, and a lanu card beats every card of the other suits.</li>
+      <li>A lanu card smashes onto the table when it is played.</li>
       <li>Each won trick is covered and stacked. Those stacks sit side by side in front of the player who won them.</li>
       <li>The hand ends as soon as a team takes 7 tricks.</li>
     </ul>
@@ -306,6 +312,7 @@ function render() {
   shell.append(rules);
 
   app.append(shell);
+  state.smash = null;
 }
 
 function clearTimer() {
@@ -313,6 +320,20 @@ function clearTimer() {
     clearTimeout(state.timer);
     state.timer = null;
   }
+}
+
+function noteLanuPlay(seat, card, lanu) {
+  state.smash = card.suit === lanu ? { seat, rank: card.rank, suit: card.suit } : null;
+}
+
+function isSmashPlay(play) {
+  const smash = state.smash;
+  return Boolean(
+    smash &&
+      smash.seat === play.seat &&
+      smash.rank === play.card.rank &&
+      smash.suit === play.card.suit,
+  );
 }
 
 function afterPlay(previousTrickCount) {
@@ -363,8 +384,11 @@ function scheduleBots() {
   state.timer = setTimeout(() => {
     try {
       const previousTrickCount = state.match.hand.completedTricks.length;
+      const seat = state.match.hand.turn;
+      const lanu = state.match.hand.lanu;
       const card = chooseBotPlay(state.match.hand);
-      state.match = playCard(state.match, state.match.hand.turn, card);
+      state.match = playCard(state.match, seat, card);
+      noteLanuPlay(seat, card, lanu);
       afterPlay(previousTrickCount);
     } catch (error) {
       state.busy = false;
@@ -384,6 +408,7 @@ function onHumanPlay(card) {
   }
   const previousTrickCount = hand.completedTricks.length;
   state.match = playCard(state.match, 0, card);
+  noteLanuPlay(0, card, hand.lanu);
   afterPlay(previousTrickCount);
 }
 
@@ -391,6 +416,7 @@ function newMatch(watchOnly) {
   clearTimer();
   state.watchOnly = watchOnly;
   state.shownTrick = [];
+  state.smash = null;
   state.match = startMatch();
   state.message = turnMessage(state.match);
   state.busy = false;
@@ -401,6 +427,7 @@ function newMatch(watchOnly) {
 function nextHand() {
   clearTimer();
   state.shownTrick = [];
+  state.smash = null;
   state.match = startHand(state.match);
   state.message = turnMessage(state.match);
   state.busy = false;
