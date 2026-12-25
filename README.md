@@ -25,7 +25,7 @@ There is no bidding.
 
 Anyone can open the public table at https://jtuakalau12.github.io/tau-pele/. No sign-in is required. **Play with bots** seats you with a partner against two opponents. **Play with friends** asks for your name and opens a shared table: copy the link, sit any seats, and empty seats play as bots. The host should come back to the page after sending the link. **Watch four bots** plays the hand out on its own.
 
-GitHub Pages publishes this table from the `main` branch. **Play with bots** still deals a match in that browser only. **Play with friends** seats people who open the same table link. The host tab is the table. If the host switches apps or the page reloads, friends reconnect when the host is back. If the host tab is closed for good, friends need a new link.
+GitHub Pages publishes this table from the `main` branch. **Play with bots** still deals a match in that browser only. **Play with friends** seats people who open the same table link. The host tab is the table. If the host switches apps or the page reloads, friends reconnect when the host is back. If the host tab is closed for good, friends need a new link. Friends who open the link after the deal can take over a seat a bot is playing. The table asks phones to keep the screen on.
 
 Phones connect directly when they can. Many mobile networks block that, so the table also goes through two free public relays (`broker.emqx.io` and `broker.hivemq.com`). Those messages are encrypted with a key made from the table code.
 
@@ -39,3 +39,5 @@ npm start
 Open `http://127.0.0.1:4173`.
 
 After changing a file in `src`, run `npm run stamp`. It updates the version in `index.html`, so phones never mix old and new files. `npm test` fails if you forget.
+
+To play the game in Chrome automatically, run `npm install` once and then `npm run test:browser`. GitHub runs both sets of tests on every pull request.

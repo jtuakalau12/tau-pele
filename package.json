@@ -5,6 +5,10 @@
   "scripts": {
     "stamp": "node scripts/stamp.js",
     "test": "node --test test/*.test.js",
+    "test:browser": "node --test test/browser/*.test.js",
     "start": "python3 -m http.server 4173 --bind 127.0.0.1"
+  },
+  "devDependencies": {
+    "puppeteer-core": "^26.3.0"
   }
 }
