@@ -18,9 +18,12 @@ import {
   leave,
   makeTableCode,
   messageFor,
+  nextHandAtTable,
   parseTableCode,
   playAtTable,
   playBot,
+  restoreTable,
+  setAway,
   sit,
   snapshotFor,
 } from "../src/table.js";
@@ -82,6 +85,32 @@ test("each seat gets its own turn line, not the host's", () => {
   assert.match(messageFor(table, "host"), /Your lead/);
   assert.match(messageFor(table, "guest"), /Partner is playing/);
   assert.match(snapshotFor(table, "guest").message, /Partner is playing/);
+});
+
+test("an away player keeps the seat and a bot covers until they return", () => {
+  let table = createTable({ code: "PELE", hostId: "host" });
+  table = sit(table, "host", 0, "Host");
+  table = sit(table, "guest", 2, "Seated");
+  table = deal(table, { rng: mulberry32(8) });
+  table = { ...table, match: { ...table.match, hand: { ...table.match.hand, turn: 2 } } };
+  assert.equal(isBotTurn(table), false);
+  const away = setAway(table, "guest", true);
+  assert.equal(isBotTurn(away), true);
+  assert.equal(snapshotFor(away, "guest").mySeat, 2);
+  assert.equal(isBotTurn(setAway(away, "guest", false)), false);
+});
+
+test("a saved table can be restored and dealt again", () => {
+  let table = sit(createTable({ code: "PELE", hostId: "host" }), "host", 0, "Host");
+  table = deal(table);
+  while (table.match.hand.status === "playing") {
+    table = clearShownTrick(table);
+    table = playBot(setAway(table, "host", true)).table;
+  }
+  const back = restoreTable(JSON.parse(JSON.stringify(table)));
+  assert.deepEqual(back.match.handsWon, table.match.handsWon);
+  assert.deepEqual(back.shownTrick, []);
+  assert.equal(nextHandAtTable(back).match.hand.hands[0].length, 13);
 });
 
 test("viewForSeat strips the rng and other hands from a local match", () => {

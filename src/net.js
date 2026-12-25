@@ -1,7 +1,10 @@
 const CHANNEL_PREFIX = "talamu-table-";
 const PEER_PREFIX = "talamu-";
-const HOST_KEY_PREFIX = "talamu-host-";
-const HOST_TTL_MS = 8000;
+const HOSTED_PREFIX = "talamu-hosted-";
+const TICK_MS = 2000;
+const RETRY_MS = 6000;
+const HOST_LOST_MS = 7000;
+const GUEST_LOST_MS = 7000;
 const PEER_SOURCES = [
   "https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js",
   "https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js",
@@ -49,277 +52,211 @@ async function loadPeer() {
   throw lastError ?? new Error("PeerJS did not load.");
 }
 
-function hostStorageKey(code) {
-  return `${HOST_KEY_PREFIX}${code}`;
-}
-
-function readLocalHost(code) {
+/** Tables this tab opened. Kept per tab so a reload resumes hosting, and nobody else can host. */
+export function loadHostedTable(code) {
   try {
-    const raw = localStorage.getItem(hostStorageKey(code));
-    if (!raw) return null;
-    const data = JSON.parse(raw);
-    if (!data?.id || Date.now() - data.at > HOST_TTL_MS) return null;
-    return data.id;
+    return JSON.parse(sessionStorage.getItem(`${HOSTED_PREFIX}${code}`));
   } catch {
     return null;
   }
 }
 
-function writeLocalHost(code, playerId) {
+export function saveHostedTable(code, saved) {
   try {
-    localStorage.setItem(hostStorageKey(code), JSON.stringify({ id: playerId, at: Date.now() }));
+    sessionStorage.setItem(`${HOSTED_PREFIX}${code}`, JSON.stringify(saved));
+  } catch {
+    /* Private browsing can refuse storage. The table still works until a reload. */
+  }
+}
+
+export function forgetHostedTable(code) {
+  try {
+    sessionStorage.removeItem(`${HOSTED_PREFIX}${code}`);
   } catch {
     /* ignore */
   }
 }
 
-function releaseLocalHost(code, playerId) {
-  try {
-    const current = readLocalHost(code);
-    if (current === playerId) localStorage.removeItem(hostStorageKey(code));
-  } catch {
-    /* ignore */
-  }
-}
-
-function claimLocalHost(code, playerId) {
-  const existing = readLocalHost(code);
-  if (existing && existing !== playerId) return false;
-  writeLocalHost(code, playerId);
-  return readLocalHost(code) === playerId;
-}
-
-export async function openTableNetwork({ code, playerId, preferHost, onMessage, onStatus, onRole }) {
+export function openTableNetwork({ code, playerId, host, token, onMessage, onStatus }) {
   const channel = new BroadcastChannel(`${CHANNEL_PREFIX}${code}`);
-  const pending = new Set();
+  const hostPeerId = `${PEER_PREFIX}${code}`;
   const connections = new Set();
   const connPlayer = new Map();
+  const guestSeenAt = new Map();
   let peer = null;
+  let loading = false;
   let guestConn = null;
+  let lastHostAt = 0;
+  let lastAttemptAt = 0;
+  let lastTickAt = 0;
+  let hiddenAt = 0;
   let closed = false;
-  let role = null;
-  let heartbeat = null;
-  let guestRetry = null;
+  const openedAt = Date.now();
 
   function status(text) {
-    if (!closed) onStatus?.(text);
-  }
-
-  function setRole(next) {
-    if (closed || role === next) return;
-    role = next;
-    onRole?.(next);
-  }
-
-  function stopGuestRetry() {
-    if (guestRetry) {
-      window.clearInterval(guestRetry);
-      guestRetry = null;
-    }
+    if (!closed) onStatus(text);
   }
 
   function deliver(msg) {
     if (closed || !msg || typeof msg !== "object") return;
     if (msg.from === playerId) return;
-    if (msg.to && msg.to !== "*" && msg.to !== playerId) return;
-    if (msg.type === "state" || msg.type === "host-here") stopGuestRetry();
+    if (msg.to && msg.to !== playerId) return;
+    if (!host && (msg.type === "state" || msg.type === "host-here")) {
+      const wasLost = !lastHostAt;
+      lastHostAt = Date.now();
+      status("");
+      if (wasLost && msg.type === "host-here") send({ type: "hello" });
+    }
+    if (host && msg.from) {
+      const known = guestSeenAt.has(msg.from);
+      if (msg.type === "disconnect" || msg.type === "leave") guestSeenAt.delete(msg.from);
+      else guestSeenAt.set(msg.from, Date.now());
+      if (msg.type === "guest-here") {
+        if (!known) onMessage({ ...msg, type: "hello" });
+        return;
+      }
+    }
     onMessage(msg);
   }
 
-  channel.onmessage = (event) => deliver(event.data);
-
-  function sendOnConnections(packed) {
-    if (guestConn?.open) {
-      try {
-        guestConn.send(packed);
-      } catch {
-        /* ignore */
-      }
-    }
-    for (const conn of connections) {
-      if (!conn.open) continue;
-      try {
-        conn.send(packed);
-      } catch {
-        /* ignore */
-      }
-    }
-    for (const conn of pending) {
-      if (!conn.open) continue;
-      try {
-        conn.send(packed);
-      } catch {
-        /* ignore */
-      }
+  function dropSilentGuests(now) {
+    // If this phone was paused, the silence was ours, so give everyone a fresh start.
+    const wasPaused = now - lastTickAt > TICK_MS * 2;
+    lastTickAt = now;
+    for (const [id, seenAt] of [...guestSeenAt]) {
+      if (wasPaused) guestSeenAt.set(id, now);
+      else if (now - seenAt > GUEST_LOST_MS) deliver({ type: "disconnect", from: id });
     }
   }
 
   function send(msg) {
-    const packed = {
-      ...msg,
-      id: msg.id ?? `${playerId}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-      from: playerId,
-    };
+    const packed = { ...msg, from: playerId };
     try {
       channel.postMessage(packed);
     } catch {
       /* ignore */
     }
-    sendOnConnections(packed);
-    return packed;
+    for (const conn of connections) {
+      const player = connPlayer.get(conn);
+      // A snapshot holds one player's hand, so it only goes to that player's phone.
+      if (!conn.open || (packed.to && player && player !== packed.to)) continue;
+      try {
+        conn.send(packed);
+      } catch {
+        /* ignore */
+      }
+    }
   }
 
   function bindConn(conn) {
+    connections.add(conn);
     conn.on("data", (data) => {
       if (data?.from) connPlayer.set(conn, data.from);
       deliver(data);
     });
     conn.on("close", () => {
-      pending.delete(conn);
-      connections.delete(conn);
-      if (guestConn === conn) guestConn = null;
       const left = connPlayer.get(conn);
+      connections.delete(conn);
       connPlayer.delete(conn);
-      if (left) deliver({ type: "disconnect", from: left });
+      if (conn === guestConn) {
+        guestConn = null;
+        lastHostAt = 0;
+      }
+      // After a reconnect the old connection closes late. The player is still here.
+      const stillHere = [...connPlayer].some(([other, id]) => id === left && other.open);
+      if (left && !stillHere) deliver({ type: "disconnect", from: left });
     });
     conn.on("error", () => {});
   }
 
-  function stopHeartbeat() {
-    if (heartbeat) {
-      window.clearInterval(heartbeat);
-      heartbeat = null;
-    }
-  }
-
-  function startHeartbeat() {
-    stopHeartbeat();
-    writeLocalHost(code, playerId);
-    heartbeat = window.setInterval(() => {
-      if (closed || role !== "host") return;
-      writeLocalHost(code, playerId);
-      send({ type: "host-here" });
-    }, 2000);
-  }
-
-  async function startHost() {
-    if (closed) return;
-    if (!claimLocalHost(code, playerId) && !preferHost) return;
-    setRole("host");
-    startHeartbeat();
-    status("Your table is open. Send the link.");
-    loadPeer()
-      .then((Peer) => {
-        if (closed || role !== "host") return;
-        peer = new Peer(`${PEER_PREFIX}${code}`, { debug: 0 });
-        peer.on("open", () => status("Your table is open. Send the link."));
-        peer.on("connection", (conn) => {
-          pending.add(conn);
-          bindConn(conn);
-          conn.on("open", () => {
-            pending.delete(conn);
-            connections.add(conn);
-          });
-        });
-        peer.on("error", (error) => {
-          if (error?.type === "unavailable-id") {
-            releaseLocalHost(code, playerId);
-            stopHeartbeat();
-            status("This table already has a host. Joining…");
-            startGuest();
-          }
-        });
-      })
-      .catch(() => {
-        if (!closed && role === "host") {
-          status("Friends on this same device can still join. Phones need the host tab kept open.");
-        }
-      });
-  }
-
-  function connectToHostPeer() {
-    if (closed || role !== "guest" || !peer) return;
-    try {
-      guestConn?.close();
-    } catch {
-      /* ignore */
-    }
-    guestConn = peer.connect(`${PEER_PREFIX}${code}`, { reliable: true });
+  function connectToHost() {
+    lastAttemptAt = Date.now();
+    const old = guestConn;
+    guestConn = peer.connect(hostPeerId, { reliable: true });
+    old?.close();
+    if (!guestConn) return;
     bindConn(guestConn);
-    guestConn.on("open", () => {
-      status("Connected. Sit a seat.");
-      send({ type: "hello" });
+    guestConn.on("open", () => send({ type: "hello" }));
+  }
+
+  function createPeer(Peer) {
+    // The same token lets the host take its id back after a reload.
+    peer = host ? new Peer(hostPeerId, { debug: 0, token }) : new Peer({ debug: 0 });
+    peer.on("open", () => {
+      if (host) status("Your table is open. Send the link.");
+      else tick();
+    });
+    if (host) peer.on("connection", bindConn);
+    peer.on("error", (error) => {
+      if (error?.type === "peer-unavailable") lastAttemptAt = Date.now() - RETRY_MS + TICK_MS;
+      if (error?.type === "unavailable-id") status("This table is busy. Trying again…");
     });
   }
 
-  async function startGuest() {
-    if (closed) return;
-    setRole("guest");
-    stopHeartbeat();
-    status("Opening the table…");
-    send({ type: "hello" });
+  function ensurePeer() {
+    if (peer && !peer.destroyed) {
+      if (peer.disconnected) peer.reconnect();
+      return;
+    }
+    if (loading) return;
+    loading = true;
     loadPeer()
       .then((Peer) => {
-        if (closed || role !== "guest") return;
-        peer = new Peer({ debug: 0 });
-        peer.on("open", () => connectToHostPeer());
-        peer.on("error", (error) => {
-          if (error?.type === "peer-unavailable") status("Waiting for the host…");
-        });
-        stopGuestRetry();
-        guestRetry = window.setInterval(() => {
-          if (closed || role !== "guest") return;
-          if (!guestConn?.open) connectToHostPeer();
-        }, 4000);
+        if (!closed) createPeer(Peer);
       })
-      .catch(() => {
-        if (!closed && role === "guest") status("Looking for a host on this device…");
+      .catch(() => status("Could not reach the internet. Trying again…"))
+      .finally(() => {
+        loading = false;
       });
   }
 
-  const shouldHost = preferHost || !readLocalHost(code) || readLocalHost(code) === playerId;
-  if (shouldHost && (preferHost || claimLocalHost(code, playerId))) {
-    await startHost();
-  } else {
-    await startGuest();
-    window.setTimeout(() => {
-      if (closed || role === "host") return;
-      if (claimLocalHost(code, playerId)) startHost();
-    }, 2800);
+  function tick() {
+    if (closed) return;
+    ensurePeer();
+    const now = Date.now();
+    if (host) {
+      dropSilentGuests(now);
+      send({ type: "host-here" });
+      return;
+    }
+    if (now - lastHostAt < HOST_LOST_MS) {
+      send({ type: "guest-here" });
+      return;
+    }
+    lastHostAt = 0;
+    send({ type: "hello" });
+    if (now - openedAt > HOST_LOST_MS) status("Waiting for the host. Ask them to go back to Talamu.");
+    if (peer?.open && now - lastAttemptAt >= RETRY_MS) connectToHost();
   }
+
+  function onVisible() {
+    if (document.visibilityState === "hidden") {
+      hiddenAt = Date.now();
+      return;
+    }
+    // A paused phone can hold a dead socket that still looks open.
+    if (hiddenAt && Date.now() - hiddenAt > 3000 && peer?.open) peer.disconnect();
+    hiddenAt = 0;
+    tick();
+  }
+
+  channel.onmessage = (event) => deliver(event.data);
+  document.addEventListener("visibilitychange", onVisible);
+  const timer = window.setInterval(tick, TICK_MS);
+  status(host ? "Your table is open. Send the link." : "Opening the table…");
+  tick();
 
   return {
     send,
-    isHost() {
-      return role === "host";
-    },
     close() {
+      if (closed) return;
+      send({ type: "leave" });
       closed = true;
-      stopHeartbeat();
-      stopGuestRetry();
-      try {
-        channel.close();
-      } catch {
-        /* ignore */
-      }
-      try {
-        guestConn?.close();
-      } catch {
-        /* ignore */
-      }
-      for (const conn of connections) {
-        try {
-          conn.close();
-        } catch {
-          /* ignore */
-        }
-      }
-      try {
-        peer?.destroy();
-      } catch {
-        /* ignore */
-      }
-      if (role === "host") releaseLocalHost(code, playerId);
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+      channel.close();
+      // Leaves time for the goodbye to go out.
+      window.setTimeout(() => peer?.destroy(), 300);
     },
   };
 }

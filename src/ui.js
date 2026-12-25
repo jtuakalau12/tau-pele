@@ -11,7 +11,13 @@ import {
   teamPartners,
   teamTitle,
 } from "./engine.js";
-import { localPlayerId, openTableNetwork } from "./net.js";
+import {
+  forgetHostedTable,
+  loadHostedTable,
+  localPlayerId,
+  openTableNetwork,
+  saveHostedTable,
+} from "./net.js";
 import {
   clearShownTrick,
   createTable,
@@ -24,6 +30,8 @@ import {
   parseTableCode,
   playAtTable,
   playBot,
+  restoreTable,
+  setAway,
   sit,
   snapshotFor,
 } from "./table.js";
@@ -213,6 +221,7 @@ function clearTableParam() {
 
 function publish() {
   if (isSharedHost() && state.net && state.table) {
+    saveHostedTable(state.code, { token: state.token, table: state.table });
     const ids = new Set([state.playerId, ...state.table.seats.filter(Boolean).map((seat) => seat.id)]);
     for (const occupant of state.table.seats) {
       if (occupant) ids.add(occupant.id);
@@ -246,6 +255,7 @@ async function copyLink() {
 
 function leaveSharedTable() {
   clearTimer();
+  if (isSharedHost()) forgetHostedTable(state.code);
   closeNet();
   clearTableParam();
   state.mode = "solo";
@@ -262,47 +272,18 @@ function leaveSharedTable() {
   render();
 }
 
-function onRole(role) {
-  state.role = role;
-  if (role === "host") {
-    if (!state.table || state.table.code !== state.code) {
-      state.table = createTable({ code: state.code, hostId: state.playerId });
-      state.table = sit(state.table, state.playerId, 0, "Host");
-    }
-    state.netStatus = "Your table is open. Send the link.";
-    publish();
-    return;
-  }
-  if (role === "guest") {
-    state.table = null;
-    if (state.net) state.net.send({ type: "hello" });
-  }
-  render();
+/** Moves the hand on after someone leaves or returns, without cutting short a shown trick. */
+function resumeTable() {
+  if (state.table.phase === "playing" && state.table.shownTrick.length === 0) scheduleBots();
+  else publish();
 }
 
 function onNetMessage(msg) {
   if (msg.type === "state" && isGuest()) {
-    if (msg.to === "*" && state.snapshot?.mySeat !== null && state.snapshot?.mySeat !== undefined) {
-      return;
-    }
-    const next = msg.snapshot;
-    const key = JSON.stringify({
-      phase: next?.phase,
-      mySeat: next?.mySeat,
-      message: next?.message,
-      turn: next?.match?.hand?.turn,
-      status: next?.match?.hand?.status,
-      trick: next?.match?.hand?.currentTrick,
-      shown: next?.shownTrick,
-      seats: next?.seats,
-      smash: next?.smash,
-    });
+    const key = JSON.stringify(msg.snapshot);
     if (state.snapshotKey === key) return;
     state.snapshotKey = key;
-    state.snapshot = next;
-    if (!state.netStatus || state.netStatus.startsWith("Opening") || state.netStatus.startsWith("Waiting") || state.netStatus.startsWith("Looking") || state.netStatus.startsWith("Connected")) {
-      state.netStatus = "";
-    }
+    state.snapshot = msg.snapshot;
     render();
     return;
   }
@@ -315,7 +296,11 @@ function onNetMessage(msg) {
   if (!isSharedHost() || !state.table) return;
   if (msg.type === "hello") {
     rememberPlayer(msg.from);
-    if (state.net && state.table) {
+    const back = setAway(state.table, msg.from, false);
+    if (back !== state.table) {
+      state.table = back;
+      resumeTable();
+    } else {
       state.net.send({ type: "state", to: msg.from, snapshot: snapshotFor(state.table, msg.from) });
     }
     return;
@@ -341,43 +326,65 @@ function onNetMessage(msg) {
     }
     return;
   }
-  if (msg.type === "disconnect") {
-    if (!msg.from) return;
-    state.table = leave(state.table, msg.from);
-    state.knownPlayers?.delete(msg.from);
-    if (state.table.phase === "playing") scheduleBots();
-    else publish();
+  if (msg.type === "disconnect" || msg.type === "leave") {
+    state.table = msg.type === "leave" ? leave(state.table, msg.from) : setAway(state.table, msg.from, true);
+    state.knownPlayers.delete(msg.from);
+    resumeTable();
   }
 }
 
-async function openSharedTable(code, preferHost) {
+function openSharedTable(code, isNew) {
   clearTimer();
   closeNet();
+  const saved = isNew ? null : loadHostedTable(code);
+  const host = isNew || Boolean(saved);
   state.mode = "table";
-  state.role = null;
+  state.role = host ? "host" : "guest";
   state.playerId = localPlayerId();
   state.code = code;
+  state.token = saved?.token ?? Math.random().toString(36).slice(2, 12);
   state.table = null;
   state.snapshot = null;
+  state.snapshotKey = null;
   state.watchOnly = false;
   state.busy = false;
   state.copyNote = "";
   state.knownPlayers = new Set();
-  state.netStatus = "Opening the table…";
+  if (saved) {
+    state.table = restoreTable(saved.table);
+  } else if (host) {
+    state.table = sit(createTable({ code, hostId: state.playerId }), state.playerId, 0, "Host");
+  }
   history.replaceState({}, "", tableLink(code));
-  render();
-  state.net = await openTableNetwork({
+  state.net = openTableNetwork({
     code,
     playerId: state.playerId,
-    preferHost,
+    host,
+    token: state.token,
     onMessage: onNetMessage,
     onStatus: (text) => {
+      if (state.netStatus === text) return;
       state.netStatus = text;
       render();
     },
-    onRole,
   });
-  if (state.net.isHost()) onRole("host");
+  if (host) resumeTable();
+  else render();
+  if (saved) window.setTimeout(() => coverMissingPlayers(state.net), 20000);
+}
+
+/** After the host reloads, friends get time to reconnect before bots cover them. */
+function coverMissingPlayers(net) {
+  if (!net || state.net !== net || !state.table) return;
+  let table = state.table;
+  for (const occupant of table.seats) {
+    if (occupant && occupant.id !== state.playerId && !state.knownPlayers.has(occupant.id)) {
+      table = setAway(table, occupant.id, true);
+    }
+  }
+  if (table === state.table) return;
+  state.table = table;
+  resumeTable();
 }
 
 function hostDeal() {
@@ -558,12 +565,12 @@ function renderLobby(tableEl, snap) {
     const mine = occupant && occupant.id === state.playerId;
     const label = document.createElement("div");
     label.className = "seat-name";
-    const pill = occupant ? (mine ? "Your seat" : "Seated") : "Bot";
+    const pill = occupant ? (mine ? "Your seat" : occupant.away ? "Away" : "Seated") : "Bot";
     label.innerHTML = `<span>${seat.name}</span><span class="team-pill">${pill}</span>`;
     slot.append(label);
     const action = document.createElement("button");
     action.type = "button";
-    if (occupant && !mine) {
+    if (occupant && !mine && !occupant.away) {
       action.disabled = true;
       action.textContent = "Taken";
     } else if (mine) {
@@ -616,7 +623,7 @@ function render() {
       <span>Priority suit — lanu may be led</span>
     `;
   } else if (state.code) {
-    lanuBanner.innerHTML = `<span>Table</span><strong>${state.code}</strong><span>Keep this tab open</span>`;
+    lanuBanner.innerHTML = `<span>Table</span><strong>${state.code}</strong><span>${isGuest() ? "Shared table" : "Keep this tab open"}</span>`;
   } else {
     lanuBanner.innerHTML = `<span>Lanu</span><strong>Waiting for the deal</strong>`;
   }
@@ -650,7 +657,7 @@ function render() {
       const name = document.createElement("div");
       name.className = `seat-name${waiting ? " active" : ""}`;
       const mine = occupant && occupant.id === state.playerId;
-      const who = occupant ? (mine ? "" : "Seated") : "Bot";
+      const who = occupant ? (mine ? "" : occupant.away ? "Away, bot playing" : "Seated") : "Bot";
       const pill = who ? `${who} · ${teamTitle(SEATS[engine].team, origin)}` : teamTitle(SEATS[engine].team, origin);
       name.innerHTML = `<span>${SEATS[screen].name}</span><span class="team-pill">${pill}</span>`;
       const pile = renderWonTricks(match.hand, engine, snap);
@@ -729,6 +736,11 @@ function render() {
       overlay.append(dialog);
       table.append(overlay);
     }
+  } else if (isGuest() && !snap) {
+    const prompt = document.createElement("p");
+    prompt.className = "table-prompt";
+    prompt.textContent = `Looking for table ${state.code}. You will join as soon as the host is there.`;
+    table.append(prompt);
   } else if (state.mode === "table" || snap?.phase === "lobby") {
     renderLobby(table, snap);
   } else {
@@ -813,7 +825,7 @@ function render() {
     <ul>
       <li>Four players, partners sitting opposite: You with Partner, Left with Right.</li>
       <li>Play with friends opens a table. Send the link. Empty seats play as bots.</li>
-      <li>The person who opens the table should keep that tab open. Friends join from their own phones.</li>
+      <li>The person who opens the table should come back to this page after sending the link. The game waits while they are away.</li>
       <li>The deck is shuffled and each player gets 13 cards: 2 through 10, jack, queen, king, ace.</li>
       <li>One suit is chosen at random. That lanu is the priority suit and beats every other suit.</li>
       <li>Follow the led suit if you can. If you cannot, play any card, including lanu.</li>
