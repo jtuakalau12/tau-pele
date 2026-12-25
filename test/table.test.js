@@ -16,10 +16,14 @@ import {
   deal,
   isBotTurn,
   leave,
+  cleanName,
   makeTableCode,
   messageFor,
   nextHandAtTable,
   parseTableCode,
+  partnerNames,
+  rename,
+  seatName,
   playAtTable,
   playBot,
   restoreTable,
@@ -49,7 +53,7 @@ test("partners stay opposite when the table is turned to a seat", () => {
 test("a seated player cannot see the other hands", () => {
   let table = createTable({ code: "PELE", hostId: "host" });
   table = sit(table, "host", 0, "Host");
-  table = sit(table, "guest", 2, "Seated");
+  table = sit(table, "guest", 2, "Sione");
   table = deal(table, { rng: mulberry32(8) });
   const hostView = snapshotFor(table, "host");
   const guestView = snapshotFor(table, "guest");
@@ -70,7 +74,7 @@ test("empty seats are bots, and a taken seat cannot be stolen", () => {
   let table = createTable({ code: "KORA", hostId: "host" });
   table = sit(table, "host", 0, "Host");
   assert.throws(() => sit(table, "guest", 0), /taken/i);
-  table = sit(table, "guest", 1, "Seated");
+  table = sit(table, "guest", 1, "Sione");
   table = deal(table, { rng: mulberry32(3) });
   assert.equal(isBotTurn(table), table.match.hand.turn !== 0 && table.match.hand.turn !== 1);
   table = leave(table, "guest");
@@ -80,18 +84,18 @@ test("empty seats are bots, and a taken seat cannot be stolen", () => {
 test("each seat gets its own turn line, not the host's", () => {
   let table = createTable({ code: "PELE", hostId: "host" });
   table = sit(table, "host", 0, "Host");
-  table = sit(table, "guest", 2, "Seated");
+  table = sit(table, "guest", 2, "Sione");
   table = deal(table, { rng: mulberry32(8) });
   assert.equal(table.match.hand.turn, 0);
   assert.match(messageFor(table, "host"), /Your lead/);
-  assert.match(messageFor(table, "guest"), /Partner is playing/);
-  assert.match(snapshotFor(table, "guest").message, /Partner is playing/);
+  assert.match(messageFor(table, "guest"), /Host is playing/);
+  assert.match(snapshotFor(table, "guest").message, /Host is playing/);
 });
 
 test("an away player keeps the seat and a bot covers until they return", () => {
   let table = createTable({ code: "PELE", hostId: "host" });
   table = sit(table, "host", 0, "Host");
-  table = sit(table, "guest", 2, "Seated");
+  table = sit(table, "guest", 2, "Sione");
   table = deal(table, { rng: mulberry32(8) });
   table = { ...table, match: { ...table.match, hand: { ...table.match.hand, turn: 2 } } };
   assert.equal(isBotTurn(table), false);
@@ -125,7 +129,7 @@ test("viewForSeat strips the rng and other hands from a local match", () => {
 test("a host and a friend can play with bots filling the other seats", () => {
   let table = createTable({ code: "LANU", hostId: "host" });
   table = sit(table, "host", 0, "Host");
-  table = sit(table, "friend", 2, "Seated");
+  table = sit(table, "friend", 2, "Sione");
   table = deal(table, { rng: mulberry32(21) });
   let guard = 0;
   while (table.match.hand.status === "playing" && guard < 80) {
@@ -145,4 +149,29 @@ test("a host and a friend can play with bots filling the other seats", () => {
   }
   assert.equal(table.match.hand.status, "hand_over");
   assert.ok(guard <= 60);
+});
+
+test("each player sees who their partner is by name", () => {
+  let table = createTable({ code: "PELE", hostId: "host" });
+  table = sit(table, "host", 0, "Mele");
+  table = sit(table, "friend", 2, "Sione");
+  table = sit(table, "rival", 1, "Ana");
+
+  assert.equal(partnerNames(table.seats, 0, 0), "You and Sione");
+  assert.equal(partnerNames(table.seats, 1, 0), "Ana and Right");
+  assert.equal(partnerNames(table.seats, 0, 2), "You and Mele");
+  assert.equal(partnerNames(table.seats, 1, 1), "You and Partner");
+  assert.equal(seatName(table.seats, 0, 1), "Mele");
+
+  table = rename(table, "friend", "Tevita");
+  assert.equal(partnerNames(table.seats, 0, 0), "You and Tevita");
+  assert.equal(rename(table, "friend", "  "), table);
+});
+
+test("names are trimmed to something that fits a seat", () => {
+  assert.equal(cleanName("  Mele \n  Pele "), "Mele Pele");
+  assert.equal(cleanName("A very long name indeed"), "A very long na");
+  assert.equal(cleanName(null), "");
+  const table = sit(createTable({ code: "PELE", hostId: "host" }), "old-phone", 1, undefined);
+  assert.equal(table.seats[1].name, "Friend");
 });

@@ -178,10 +178,6 @@ export function teamDoes(team, verb, mySeat = 0) {
   return team === teamOf(mySeat) ? `Your team ${verb}s` : `The opponents ${verb}`;
 }
 
-export function teamPartners(team, mySeat = 0) {
-  return team === teamOf(mySeat) ? "You and Partner" : "Left and Right";
-}
-
 export function cardCount(hand, seat) {
   if (!hand) return 0;
   if (Array.isArray(hand.handCounts)) return hand.handCounts[seat] ?? 0;

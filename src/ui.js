@@ -8,7 +8,6 @@ import {
   screenSeat,
   suitById,
   teamDoes,
-  teamPartners,
   teamTitle,
 } from "./engine.js";
 import {
@@ -19,6 +18,8 @@ import {
   saveHostedTable,
 } from "./net.js";
 import {
+  MAX_NAME,
+  cleanName,
   clearShownTrick,
   createTable,
   deal,
@@ -28,9 +29,12 @@ import {
   newMatchAtTable,
   nextHandAtTable,
   parseTableCode,
+  partnerNames,
   playAtTable,
   playBot,
+  rename,
   restoreTable,
+  seatName,
   setAway,
   sit,
   snapshotFor,
@@ -51,7 +55,62 @@ const state = {
   code: null,
   netStatus: "",
   copyNote: "",
+  playerName: loadName(),
+  naming: null,
 };
+
+function loadName() {
+  try {
+    return cleanName(localStorage.getItem("talamu-name"));
+  } catch {
+    return "";
+  }
+}
+
+function saveName(name) {
+  state.playerName = name;
+  try {
+    localStorage.setItem("talamu-name", name);
+  } catch {
+    /* Private browsing can refuse storage. The name still works for this visit. */
+  }
+}
+
+function askName(naming) {
+  state.naming = naming;
+  render();
+}
+
+/** Opens or joins a table, once we know what to call the player. */
+function enterTable(code, isNew) {
+  if (state.playerName) {
+    openSharedTable(code, isNew);
+    return;
+  }
+  askName({
+    note: "Your friends will see this name at the table.",
+    action: isNew ? "Open table" : "Join table",
+    onSave: () => openSharedTable(code, isNew),
+    onBack: clearTableParam,
+  });
+}
+
+function changeName() {
+  askName({
+    note: "Everyone at the table will see the new name.",
+    action: "Save name",
+    onSave: () => {
+      if (isSharedHost()) {
+        state.table = rename(state.table, state.playerId, state.playerName);
+        publish();
+        return;
+      }
+      state.net?.send({ type: "name", name: state.playerName });
+      render();
+    },
+    onBack: () => {},
+  });
+}
 
 function closeNet() {
   try {
@@ -87,10 +146,6 @@ function mySeatOf(snap) {
   return snap?.mySeat ?? null;
 }
 
-function relativeName(engineSeat, mySeat) {
-  return SEATS[screenSeat(engineSeat, mySeat ?? 0)].name;
-}
-
 function turnMessage(snap) {
   const match = snap?.match;
   const mySeat = mySeatOf(snap);
@@ -110,7 +165,7 @@ function turnMessage(snap) {
     }
     return "Your turn.";
   }
-  return `${relativeName(hand.turn, mySeat)} is playing.`;
+  return `${seatName(snap.seats, hand.turn, mySeat)} is playing.`;
 }
 
 function visibleTrick(hand, snap) {
@@ -171,7 +226,7 @@ function renderWonTricks(hand, engineSeat, snap) {
   const won = collectedTricks(hand, snap).filter((trick) => trick.winner === engineSeat);
   const pile = document.createElement("div");
   pile.className = "won-tricks";
-  const name = relativeName(engineSeat, mySeatOf(snap));
+  const name = seatName(snap.seats, engineSeat, mySeatOf(snap));
   pile.setAttribute(
     "aria-label",
     `${name} has won ${won.length} ${won.length === 1 ? "trick" : "tricks"}`,
@@ -309,11 +364,16 @@ function onNetMessage(msg) {
   if (msg.type === "sit") {
     rememberPlayer(msg.from);
     try {
-      state.table = sit(state.table, msg.from, msg.seat, "Seated");
+      state.table = sit(state.table, msg.from, msg.seat, msg.name);
       publish();
     } catch (error) {
       state.net.send({ type: "error", to: msg.from, message: error.message });
     }
+    return;
+  }
+  if (msg.type === "name") {
+    state.table = rename(state.table, msg.from, msg.name);
+    publish();
     return;
   }
   if (msg.type === "play") {
@@ -353,7 +413,7 @@ function openSharedTable(code, isNew) {
   if (saved) {
     state.table = restoreTable(saved.table);
   } else if (host) {
-    state.table = sit(createTable({ code, hostId: state.playerId }), state.playerId, 0, "Host");
+    state.table = sit(createTable({ code, hostId: state.playerId }), state.playerId, 0, state.playerName);
   }
   history.replaceState({}, "", tableLink(code));
   state.net = openTableNetwork({
@@ -405,7 +465,7 @@ function afterPlay(trickJustFinished) {
   const mySeat = mySeatOf(snap);
   if (trickJustFinished) {
     const finished = state.table.match.hand.completedTricks.at(-1);
-    const winner = relativeName(finished.winner, mySeat);
+    const winner = seatName(snap.seats, finished.winner, mySeat);
     state.table.message = `${winner === "You" ? "You win" : `${winner} wins`} the trick for ${teamTitle(finished.team, mySeat ?? 0)}.`;
     state.busy = true;
     publish();
@@ -493,12 +553,12 @@ function onHumanPlay(card) {
 
 function onSit(seat) {
   if (isGuest()) {
-    state.net?.send({ type: "sit", seat });
+    state.net?.send({ type: "sit", seat, name: state.playerName });
     return;
   }
   if (!state.table || state.table.phase !== "lobby") return;
   try {
-    state.table = sit(state.table, state.playerId, seat, state.mode === "table" ? "Host" : "You");
+    state.table = sit(state.table, state.playerId, seat, state.playerName);
     publish();
   } catch (error) {
     state.table.message = error.message;
@@ -553,11 +613,17 @@ function renderLobby(tableEl, snap) {
   const title = document.createElement("p");
   title.className = "lobby-lead";
   title.textContent = state.code
-    ? "Send the link. Sit any seats. Empty seats play as bots."
+    ? "Partners sit under the same team. Empty seats play as bots."
     : "Choose Play with friends to open a table.";
   grid.append(title);
   const slots = document.createElement("div");
   slots.className = "lobby-grid";
+  for (const team of [0, 1]) {
+    const heading = document.createElement("h2");
+    heading.className = "team-heading";
+    heading.textContent = mySeat === null ? `Team ${team + 1}` : teamTitle(team, mySeat);
+    slots.append(heading);
+  }
   for (const seat of SEATS) {
     const slot = document.createElement("div");
     slot.className = `seat-slot ${seatClass(seat.id)}`;
@@ -565,8 +631,7 @@ function renderLobby(tableEl, snap) {
     const mine = occupant && occupant.id === state.playerId;
     const label = document.createElement("div");
     label.className = "seat-name";
-    const pill = occupant ? (mine ? "Your seat" : occupant.away ? "Away" : "Seated") : "Bot";
-    label.innerHTML = `<span>${seat.name}</span><span class="team-pill">${pill}</span>`;
+    label.append(nameTag(occupant?.name ?? "Open seat", !occupant ? "Bot" : mine ? "You" : occupant.away ? "Away" : ""));
     slot.append(label);
     const action = document.createElement("button");
     action.type = "button";
@@ -594,7 +659,67 @@ function renderLobby(tableEl, snap) {
   tableEl.append(grid);
 }
 
+function nameTag(name, pill) {
+  const tag = document.createDocumentFragment();
+  const nameEl = document.createElement("span");
+  nameEl.className = "player-name";
+  nameEl.textContent = name;
+  tag.append(nameEl);
+  if (pill) {
+    const pillEl = document.createElement("span");
+    pillEl.className = "team-pill";
+    pillEl.textContent = pill;
+    tag.append(pillEl);
+  }
+  return tag;
+}
+
+function renderNameForm() {
+  // The table keeps updating behind the form, and redrawing it would wipe what is being typed.
+  if (app.querySelector(".name-form")) return;
+  const naming = state.naming;
+  app.innerHTML = `
+    <div class="shell">
+      <h1>Talamu</h1>
+      <form class="name-form" novalidate>
+        <label for="player-name">What is your name?</label>
+        <input id="player-name" type="text" maxlength="${MAX_NAME}" autocomplete="nickname" autocapitalize="words" spellcheck="false" enterkeyhint="done" aria-describedby="name-note" />
+        <p id="name-note" role="status">${naming.note}</p>
+        <div class="actions">
+          <button type="submit">${naming.action}</button>
+          <button type="button" class="secondary">Back</button>
+        </div>
+      </form>
+    </div>
+  `;
+  const form = app.querySelector("form");
+  const input = form.querySelector("input");
+  input.value = state.playerName;
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const name = cleanName(input.value);
+    if (!name) {
+      form.querySelector("#name-note").textContent = "Enter your name first.";
+      input.focus();
+      return;
+    }
+    saveName(name);
+    state.naming = null;
+    naming.onSave();
+  });
+  form.querySelector(".secondary").addEventListener("click", () => {
+    state.naming = null;
+    naming.onBack();
+    render();
+  });
+  input.focus();
+}
+
 function render() {
+  if (state.naming) {
+    renderNameForm();
+    return;
+  }
   const snap = currentSnap();
   const match = snap?.match;
   const mySeat = mySeatOf(snap);
@@ -656,10 +781,9 @@ function render() {
         match.hand.status === "playing" && match.hand.turn === engine && (!snap.shownTrick || snap.shownTrick.length === 0);
       const name = document.createElement("div");
       name.className = `seat-name${waiting ? " active" : ""}`;
-      const mine = occupant && occupant.id === state.playerId;
-      const who = occupant ? (mine ? "" : occupant.away ? "Away, bot playing" : "Seated") : "Bot";
-      const pill = who ? `${who} · ${teamTitle(SEATS[engine].team, origin)}` : teamTitle(SEATS[engine].team, origin);
-      name.innerHTML = `<span>${SEATS[screen].name}</span><span class="team-pill">${pill}</span>`;
+      const who = !occupant ? "Bot · " : occupant.away ? "Away, bot playing · " : "";
+      const side = screen === 2 && mySeat !== null ? "Your partner" : teamTitle(SEATS[engine].team, origin);
+      name.append(nameTag(seatName(snap.seats, engine, mySeat), `${who}${side}`));
       const pile = renderWonTricks(match.hand, engine, snap);
       let cards;
       if (screen === 0 && mySeat !== null && !state.watchOnly) {
@@ -760,10 +884,12 @@ function render() {
     const score = document.createElement("div");
     score.className = "score";
     score.innerHTML = `
-      <div>${teamTitle(team, origin)} · partners ${teamPartners(team, origin)}</div>
+      <div class="partners"></div>
       <strong>${tricks[team]} ${tricks[team] === 1 ? "trick" : "tricks"}</strong>
       <div>${handsWon[team]} hands · first to 7 tricks wins the hand, first to 3 hands wins the match</div>
     `;
+    const seats = snap?.seats ?? [null, null, null, null];
+    score.querySelector(".partners").textContent = `${teamTitle(team, origin)} · ${partnerNames(seats, team, mySeat)}`;
     scores.append(score);
   }
   shell.append(scores);
@@ -776,7 +902,7 @@ function render() {
     first.type = "button";
     if (isGuest() && !snap) {
       first.textContent = "Start a new table";
-      first.addEventListener("click", () => openSharedTable(makeTableCode(), true));
+      first.addEventListener("click", () => enterTable(makeTableCode(), true));
     } else {
       first.textContent = state.copyNote === "Link copied." ? "Link copied" : "Copy link";
       first.addEventListener("click", () => copyLink());
@@ -788,6 +914,14 @@ function render() {
       dealBtn.textContent = "Deal";
       dealBtn.addEventListener("click", () => hostDeal());
       actions.append(dealBtn);
+    }
+    if (snap && !match?.hand) {
+      const nameBtn = document.createElement("button");
+      nameBtn.type = "button";
+      nameBtn.className = "secondary";
+      nameBtn.textContent = "Change name";
+      nameBtn.addEventListener("click", () => changeName());
+      actions.append(nameBtn);
     }
     const leaveBtn = document.createElement("button");
     leaveBtn.type = "button";
@@ -803,7 +937,7 @@ function render() {
     const friends = document.createElement("button");
     friends.type = "button";
     friends.textContent = "Play with friends";
-    friends.addEventListener("click", () => openSharedTable(makeTableCode(), true));
+    friends.addEventListener("click", () => enterTable(makeTableCode(), true));
     const watch = document.createElement("button");
     watch.type = "button";
     watch.className = "secondary";
@@ -829,7 +963,7 @@ function render() {
     <h2>How this table plays</h2>
     <ul>
       <li>Four players, partners sitting opposite: You with Partner, Left with Right.</li>
-      <li>Play with friends opens a table. Send the link. Empty seats play as bots.</li>
+      <li>Play with friends opens a table. Enter your name, then send the link. Empty seats play as bots.</li>
       <li>The person who opens the table should come back to this page after sending the link. The game waits while they are away.</li>
       <li>The deck is shuffled and each player gets 13 cards: 2 through 10, jack, queen, king, ace.</li>
       <li>One suit is chosen at random. That lanu is the priority suit and beats every other suit.</li>
@@ -848,7 +982,7 @@ function render() {
 
 const pendingCode = parseTableCode(new URLSearchParams(window.location.search).get("table"));
 if (pendingCode) {
-  openSharedTable(pendingCode, false);
+  enterTable(pendingCode, false);
 } else {
   render();
 }
