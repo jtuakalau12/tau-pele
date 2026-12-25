@@ -169,12 +169,15 @@ export function engineSeatFromScreen(screen, mySeat = 0) {
   return (screen + mySeat) % 4;
 }
 
+/** Someone without a seat is on neither side, so they see team numbers. */
 export function teamTitle(team, mySeat = 0) {
+  if (mySeat === null) return `Team ${team + 1}`;
   return team === teamOf(mySeat) ? "Your team" : "Opponents";
 }
 
 /** "Your team wins the hand" or "The opponents win the hand". */
 export function teamDoes(team, verb, mySeat = 0) {
+  if (mySeat === null) return `Team ${team + 1} ${verb}s`;
   return team === teamOf(mySeat) ? `Your team ${verb}s` : `The opponents ${verb}`;
 }
 

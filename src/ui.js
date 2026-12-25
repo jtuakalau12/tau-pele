@@ -39,6 +39,7 @@ import {
   sit,
   snapshotFor,
 } from "./table.js";
+import { keepScreenOn } from "./wake.js";
 
 const app = document.querySelector("#app");
 
@@ -113,6 +114,7 @@ function changeName() {
 }
 
 function closeNet() {
+  keepScreenOn(false);
   try {
     state.net?.close();
   } catch {
@@ -144,28 +146,6 @@ function currentSnap() {
 
 function mySeatOf(snap) {
   return snap?.mySeat ?? null;
-}
-
-function turnMessage(snap) {
-  const match = snap?.match;
-  const mySeat = mySeatOf(snap);
-  const hand = match?.hand;
-  if (!hand) return snap?.message || "Deal a hand to begin.";
-  if (match.matchWinner !== null) {
-    return `${teamDoes(match.matchWinner, "win", mySeat ?? 0)} the match.`;
-  }
-  if (hand.status === "hand_over") {
-    const subject = teamDoes(hand.winner, "take", mySeat ?? 0);
-    return `${subject} the hand, ${hand.teamTricks[hand.winner]} tricks to ${hand.teamTricks[1 - hand.winner]}.`;
-  }
-  if (mySeat !== null && hand.turn === mySeat && !state.watchOnly) {
-    const lanu = suitById(hand.lanu);
-    if (hand.currentTrick.length === 0) {
-      return `Your lead. Lanu is ${lanu.name}, and you may lead it.`;
-    }
-    return "Your turn.";
-  }
-  return `${seatName(snap.seats, hand.turn, mySeat)} is playing.`;
 }
 
 function visibleTrick(hand, snap) {
@@ -348,6 +328,15 @@ function onNetMessage(msg) {
     render();
     return;
   }
+  if (msg.type === "closed" && isGuest()) {
+    const host = state.snapshot?.seats.find((seat) => seat?.id === msg.from)?.name ?? "The host";
+    closeNet();
+    state.snapshot = null;
+    state.closedNote = `${host} closed this table.`;
+    state.netStatus = state.closedNote;
+    render();
+    return;
+  }
   if (!isSharedHost() || !state.table) return;
   if (msg.type === "hello") {
     rememberPlayer(msg.from);
@@ -365,7 +354,7 @@ function onNetMessage(msg) {
     rememberPlayer(msg.from);
     try {
       state.table = sit(state.table, msg.from, msg.seat, msg.name);
-      publish();
+      resumeTable();
     } catch (error) {
       state.net.send({ type: "error", to: msg.from, message: error.message });
     }
@@ -406,6 +395,7 @@ function openSharedTable(code, isNew) {
   state.table = null;
   state.snapshot = null;
   state.snapshotKey = null;
+  state.closedNote = "";
   state.watchOnly = false;
   state.busy = false;
   state.copyNote = "";
@@ -428,6 +418,7 @@ function openSharedTable(code, isNew) {
       render();
     },
   });
+  keepScreenOn(true);
   if (host) resumeTable();
   else render();
   if (saved) window.setTimeout(() => coverMissingPlayers(state.net), 20000);
@@ -451,7 +442,6 @@ function hostDeal() {
   if (!isSharedHost() || !state.table) return;
   try {
     state.table = deal(state.table);
-    state.table.message = turnMessage(snapshotFor(state.table, state.playerId));
     state.busy = false;
     scheduleBots();
   } catch (error) {
@@ -461,19 +451,13 @@ function hostDeal() {
 }
 
 function afterPlay(trickJustFinished) {
-  const snap = snapshotFor(state.table, state.playerId);
-  const mySeat = mySeatOf(snap);
   if (trickJustFinished) {
-    const finished = state.table.match.hand.completedTricks.at(-1);
-    const winner = seatName(snap.seats, finished.winner, mySeat);
-    state.table.message = `${winner === "You" ? "You win" : `${winner} wins`} the trick for ${teamTitle(finished.team, mySeat ?? 0)}.`;
     state.busy = true;
     publish();
     state.timer = window.setTimeout(() => {
       state.table = clearShownTrick(state.table);
       if (state.table.match.hand.status !== "playing") {
         state.busy = false;
-        state.table.message = turnMessage(snapshotFor(state.table, state.playerId));
         publish();
         return;
       }
@@ -481,7 +465,6 @@ function afterPlay(trickJustFinished) {
     }, 1100);
     return;
   }
-  state.table.message = turnMessage(snapshotFor(state.table, state.playerId));
   scheduleBots();
 }
 
@@ -494,7 +477,6 @@ function scheduleBots() {
   const hand = state.table.match?.hand;
   if (!hand || hand.status !== "playing") {
     state.busy = false;
-    state.table.message = turnMessage(snapshotFor(state.table, state.playerId));
     publish();
     return;
   }
@@ -504,12 +486,10 @@ function scheduleBots() {
   }
   if (!isBotTurn(state.table)) {
     state.busy = false;
-    state.table.message = turnMessage(snapshotFor(state.table, state.playerId));
     publish();
     return;
   }
   state.busy = true;
-  state.table.message = turnMessage(snapshotFor(state.table, state.playerId));
   publish();
   state.timer = window.setTimeout(() => {
     try {
@@ -583,7 +563,6 @@ function newMatch(watchOnly) {
   state.table = createTable({ code: null, hostId: "solo" });
   if (!watchOnly) state.table = sit(state.table, "solo", 0, "You");
   state.table = deal(state.table);
-  state.table.message = turnMessage(snapshotFor(state.table, "solo"));
   scheduleBots();
 }
 
@@ -596,7 +575,6 @@ function nextHand() {
     } else {
       state.table = nextHandAtTable(state.table);
     }
-    state.table.message = turnMessage(snapshotFor(state.table, state.playerId));
     state.busy = false;
     scheduleBots();
   } catch (error) {
@@ -621,7 +599,7 @@ function renderLobby(tableEl, snap) {
   for (const team of [0, 1]) {
     const heading = document.createElement("h2");
     heading.className = "team-heading";
-    heading.textContent = mySeat === null ? `Team ${team + 1}` : teamTitle(team, mySeat);
+    heading.textContent = teamTitle(team, mySeat);
     slots.append(heading);
   }
   for (const seat of SEATS) {
@@ -657,6 +635,20 @@ function renderLobby(tableEl, snap) {
     grid.append(note);
   }
   tableEl.append(grid);
+}
+
+/** A bot plays this seat, so someone without one can take it, even during a hand. */
+function isOpenSeat(occupant) {
+  return !occupant || occupant.away;
+}
+
+function sitButton(seat) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "sit-here";
+  button.textContent = "Sit here";
+  button.addEventListener("click", () => onSit(seat));
+  return button;
 }
 
 function nameTag(name, pill) {
@@ -760,6 +752,15 @@ function render() {
   message.textContent = snap?.message || state.netStatus || "Deal a hand to begin.";
   shell.append(message);
 
+  if (match?.hand && isGuest() && mySeat === null) {
+    const watching = document.createElement("p");
+    watching.className = "net-status";
+    watching.textContent = snap.seats.some(isOpenSeat)
+      ? "You are watching. Tap Sit here to take over from a bot."
+      : "You are watching. Every seat is taken.";
+    shell.append(watching);
+  }
+
   if (state.netStatus && snap?.message && state.netStatus !== snap.message) {
     const net = document.createElement("p");
     net.className = "net-status";
@@ -781,9 +782,10 @@ function render() {
         match.hand.status === "playing" && match.hand.turn === engine && (!snap.shownTrick || snap.shownTrick.length === 0);
       const name = document.createElement("div");
       name.className = `seat-name${waiting ? " active" : ""}`;
-      const who = !occupant ? "Bot · " : occupant.away ? "Away, bot playing · " : "";
-      const side = screen === 2 && mySeat !== null ? "Your partner" : teamTitle(SEATS[engine].team, origin);
+      const who = occupant?.away ? "Away, bot playing · " : !occupant && mySeat !== null ? "Bot · " : "";
+      const side = screen === 2 && mySeat !== null ? "Your partner" : teamTitle(SEATS[engine].team, mySeat);
       name.append(nameTag(seatName(snap.seats, engine, mySeat), `${who}${side}`));
+      if (isGuest() && mySeat === null && isOpenSeat(occupant)) name.append(sitButton(engine));
       const pile = renderWonTricks(match.hand, engine, snap);
       let cards;
       if (screen === 0 && mySeat !== null && !state.watchOnly) {
@@ -843,9 +845,10 @@ function render() {
       dialog.className = "dialog";
       const title =
         match.matchWinner !== null
-          ? `${teamDoes(match.matchWinner, "win", origin)} the match`
-          : `${teamDoes(match.hand.winner, "win", origin)} the hand`;
-      dialog.innerHTML = `<h2>${title}</h2><p>${snap.message || turnMessage(snap)}</p>`;
+          ? `${teamDoes(match.matchWinner, "win", mySeat)} the match`
+          : `${teamDoes(match.hand.winner, "win", mySeat)} the hand`;
+      dialog.innerHTML = `<h2>${title}</h2><p></p>`;
+      dialog.querySelector("p").textContent = snap.message;
       if (isGuest()) {
         const wait = document.createElement("p");
         wait.textContent = "Waiting for the host to deal.";
@@ -863,7 +866,9 @@ function render() {
   } else if (isGuest() && !snap) {
     const prompt = document.createElement("p");
     prompt.className = "table-prompt";
-    prompt.textContent = `Looking for table ${state.code}. You will join as soon as the host is there. If this is an old link, start a new table.`;
+    prompt.textContent = state.closedNote
+      ? `${state.closedNote} You can start a new one and send the link.`
+      : `Looking for table ${state.code}. You will join as soon as the host is there. If this is an old link, start a new table.`;
     table.append(prompt);
   } else if (state.mode === "table" || snap?.phase === "lobby") {
     renderLobby(table, snap);
@@ -889,7 +894,8 @@ function render() {
       <div>${handsWon[team]} hands · first to 7 tricks wins the hand, first to 3 hands wins the match</div>
     `;
     const seats = snap?.seats ?? [null, null, null, null];
-    score.querySelector(".partners").textContent = `${teamTitle(team, origin)} · ${partnerNames(seats, team, mySeat)}`;
+    const viewer = snap ? mySeat : 0;
+    score.querySelector(".partners").textContent = `${teamTitle(team, viewer)} · ${partnerNames(seats, team, viewer)}`;
     scores.append(score);
   }
   shell.append(scores);
@@ -926,7 +932,7 @@ function render() {
     const leaveBtn = document.createElement("button");
     leaveBtn.type = "button";
     leaveBtn.className = "secondary";
-    leaveBtn.textContent = "Leave table";
+    leaveBtn.textContent = isSharedHost() ? "Close table" : state.closedNote ? "Back to start" : "Leave table";
     leaveBtn.addEventListener("click", () => leaveSharedTable());
     actions.append(leaveBtn);
   } else {

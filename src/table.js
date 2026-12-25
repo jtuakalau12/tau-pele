@@ -75,8 +75,8 @@ export function sit(table, playerId, seat, name) {
   if (!Number.isInteger(seat) || seat < 0 || seat > 3) {
     throw new Error("That seat is not on this table.");
   }
-  if (table.phase === "playing") {
-    throw new Error("The hand has already started.");
+  if (table.phase === "playing" && seatOf(table, playerId) >= 0) {
+    throw new Error("You cannot change seats after the deal.");
   }
   const taken = table.seats[seat];
   if (taken && taken.id !== playerId && !taken.away) {
@@ -84,7 +84,7 @@ export function sit(table, playerId, seat, name) {
   }
   const seats = table.seats.map((occupant) => (occupant && occupant.id === playerId ? null : occupant));
   seats[seat] = { id: playerId, name: cleanName(name) || "Friend" };
-  return { ...table, seats, message: lobbyMessage({ ...table, seats }) };
+  return { ...table, seats, message: table.phase === "lobby" ? lobbyMessage({ ...table, seats }) : table.message };
 }
 
 export function rename(table, playerId, name) {
@@ -215,10 +215,11 @@ export function clearShownTrick(table) {
   return { ...table, shownTrick: [], smash: null };
 }
 
-/** The name to show for a seat: "You", the player's name, or the position when a bot plays it. */
+/** The name to show for a seat: "You", the player's name, or the bot's position. Watchers see bots by number. */
 export function seatName(seats, seat, mySeat) {
   if (seat === mySeat) return "You";
-  return seats[seat]?.name ?? SEATS[screenSeat(seat, mySeat ?? 0)].name;
+  if (seats[seat]) return seats[seat].name;
+  return mySeat === null ? `Bot ${seat + 1}` : SEATS[screenSeat(seat, mySeat)].name;
 }
 
 export function partnerNames(seats, team, mySeat) {
@@ -227,31 +228,32 @@ export function partnerNames(seats, team, mySeat) {
 }
 
 export function messageFor(table, playerId) {
-  const mySeat = seatOf(table, playerId);
+  const seat = seatOf(table, playerId);
+  const mySeat = seat >= 0 ? seat : null;
   const match = table.match;
   const hand = match?.hand;
   if (!hand) return table.message;
   if (match.matchWinner !== null && table.shownTrick.length === 0) {
-    return `${teamDoes(match.matchWinner, "win", mySeat >= 0 ? mySeat : 0)} the match.`;
+    return `${teamDoes(match.matchWinner, "win", mySeat)} the match.`;
   }
   if (hand.status === "hand_over" && table.shownTrick.length === 0) {
-    return `${teamDoes(hand.winner, "take", mySeat >= 0 ? mySeat : 0)} the hand, ${hand.teamTricks[hand.winner]} tricks to ${hand.teamTricks[1 - hand.winner]}.`;
+    return `${teamDoes(hand.winner, "take", mySeat)} the hand, ${hand.teamTricks[hand.winner]} tricks to ${hand.teamTricks[1 - hand.winner]}.`;
   }
   if (table.shownTrick.length > 0) {
     const finished = hand.completedTricks[hand.completedTricks.length - 1];
     if (finished) {
-      const winner = seatName(table.seats, finished.winner, mySeat >= 0 ? mySeat : null);
-      return `${winner === "You" ? "You win" : `${winner} wins`} the trick for ${teamTitle(finished.team, mySeat >= 0 ? mySeat : 0)}.`;
+      const winner = seatName(table.seats, finished.winner, mySeat);
+      return `${winner === "You" ? "You win" : `${winner} wins`} the trick for ${teamTitle(finished.team, mySeat)}.`;
     }
   }
-  if (mySeat >= 0 && hand.turn === mySeat) {
+  if (hand.turn === mySeat) {
     const lanu = suitById(hand.lanu);
     if (hand.currentTrick.length === 0) {
       return `Your lead. Lanu is ${lanu.name}, and you may lead it.`;
     }
     return "Your turn.";
   }
-  return `${seatName(table.seats, hand.turn, mySeat >= 0 ? mySeat : null)} is playing.`;
+  return `${seatName(table.seats, hand.turn, mySeat)} is playing.`;
 }
 
 export function snapshotFor(table, playerId) {

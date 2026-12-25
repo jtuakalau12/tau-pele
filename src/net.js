@@ -284,7 +284,7 @@ export function openTableNetwork({ code, playerId, host, token, onMessage, onSta
     send,
     close() {
       if (closed) return;
-      send({ type: "leave" });
+      send({ type: host ? "closed" : "leave" });
       closed = true;
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisible);

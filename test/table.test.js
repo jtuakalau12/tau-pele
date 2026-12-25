@@ -175,3 +175,30 @@ test("names are trimmed to something that fits a seat", () => {
   const table = sit(createTable({ code: "PELE", hostId: "host" }), "old-phone", 1, undefined);
   assert.equal(table.seats[1].name, "Friend");
 });
+
+test("a late friend takes over a bot's hand but not a player's", () => {
+  let table = createTable({ code: "PELE", hostId: "host" });
+  table = sit(table, "host", 0, "Mele");
+  table = sit(table, "friend", 2, "Sione");
+  table = deal(table, { rng: mulberry32(8) });
+  const botHand = table.match.hand.hands[1];
+
+  const joined = sit(table, "late", 1, "Ana");
+  const view = snapshotFor(joined, "late");
+  assert.equal(view.mySeat, 1);
+  assert.deepEqual(view.match.hand.hands[1], botHand);
+  assert.equal(joined.message, table.message);
+
+  assert.throws(() => sit(table, "late", 2, "Ana"), /taken/);
+  assert.throws(() => sit(table, "friend", 1, "Sione"), /cannot change seats/);
+  assert.equal(snapshotFor(sit(setAway(table, "friend", true), "late", 2, "Ana"), "late").mySeat, 2);
+});
+
+test("someone watching sees numbered teams and bots, not a side of their own", () => {
+  let table = sit(createTable({ code: "PELE", hostId: "host" }), "host", 0, "Mele");
+  table = deal(table, { rng: mulberry32(8) });
+  assert.equal(teamTitle(1, null), "Team 2");
+  assert.equal(`${teamDoes(0, "win", null)} the hand`, "Team 1 wins the hand");
+  assert.equal(partnerNames(table.seats, 0, null), "Mele and Bot 3");
+  assert.equal(messageFor(table, "watcher"), "Mele is playing.");
+});
