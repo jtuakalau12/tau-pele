@@ -23,9 +23,9 @@ There is no bidding.
 
 ## Play online
 
-Anyone can open the public table at https://jtuakalau12.github.io/tau-pele/. No sign-in is required. **Play with bots** seats you with a partner against two opponents. **Play with friends** opens a shared table: copy the link, sit any seats, and empty seats play as bots. Keep the host tab open. **Watch four bots** plays the hand out on its own.
+Anyone can open the public table at https://jtuakalau12.github.io/tau-pele/. No sign-in is required. **Play with bots** seats you with a partner against two opponents. **Play with friends** opens a shared table: copy the link, sit any seats, and empty seats play as bots. The host should come back to the page after sending the link. **Watch four bots** plays the hand out on its own.
 
-GitHub Pages publishes this table from the `main` branch. **Play with bots** still deals a match in that browser only. **Play with friends** seats people who open the same table link. The host tab is the table: if it closes, friends need a new link.
+GitHub Pages publishes this table from the `main` branch. **Play with bots** still deals a match in that browser only. **Play with friends** seats people who open the same table link. The host tab is the table. If the host switches apps or the page reloads, friends reconnect when the host is back. If the host tab is closed for good, friends need a new link.
 
 ## Play locally
 

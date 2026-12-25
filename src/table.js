@@ -67,7 +67,7 @@ export function sit(table, playerId, seat, name = "Seated") {
     throw new Error("The hand has already started.");
   }
   const taken = table.seats[seat];
-  if (taken && taken.id !== playerId) {
+  if (taken && taken.id !== playerId && !taken.away) {
     throw new Error("That seat is taken.");
   }
   const seats = table.seats.map((occupant) => (occupant && occupant.id === playerId ? null : occupant));
@@ -82,6 +82,21 @@ export function leave(table, playerId) {
     seats,
     message: table.phase === "lobby" ? lobbyMessage({ ...table, seats }) : table.message,
   };
+}
+
+/** An away player keeps the seat. A bot plays it until they are back. */
+export function setAway(table, playerId, away) {
+  const seat = seatOf(table, playerId);
+  if (seat < 0 || Boolean(table.seats[seat].away) === away) return table;
+  const seats = [...table.seats];
+  seats[seat] = { ...seats[seat], away };
+  return { ...table, seats };
+}
+
+/** Rebuilds a table saved as JSON, which drops the random source and the trick timer. */
+export function restoreTable(saved) {
+  const match = saved.match ? { ...saved.match, rng: Math.random } : null;
+  return clearShownTrick({ ...saved, match });
 }
 
 export function deal(table, options = {}) {
@@ -164,7 +179,8 @@ export function isBotTurn(table) {
   const hand = table.match?.hand;
   if (!hand || hand.status !== "playing") return false;
   if (table.shownTrick.length > 0) return false;
-  return !table.seats[hand.turn];
+  const occupant = table.seats[hand.turn];
+  return !occupant || Boolean(occupant.away);
 }
 
 export function playBot(table) {
@@ -216,7 +232,7 @@ export function snapshotFor(table, playerId) {
     code: table.code,
     hostId: table.hostId,
     phase: table.phase,
-    seats: table.seats.map((occupant) => (occupant ? { id: occupant.id, name: occupant.name } : null)),
+    seats: table.seats.map((occupant) => (occupant ? { id: occupant.id, name: occupant.name, away: Boolean(occupant.away) } : null)),
     mySeat: mySeat >= 0 ? mySeat : null,
     match: viewForSeat(table.match, mySeat >= 0 ? mySeat : null),
     shownTrick: table.shownTrick.map((play) => ({
