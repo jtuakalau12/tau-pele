@@ -35,3 +35,5 @@ npm start
 ```
 
 Open `http://127.0.0.1:4173`.
+
+After changing a file in `src`, run `npm run stamp`. It updates the version in `index.html`, so phones never mix old and new files. `npm test` fails if you forget.

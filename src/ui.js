@@ -739,7 +739,7 @@ function render() {
   } else if (isGuest() && !snap) {
     const prompt = document.createElement("p");
     prompt.className = "table-prompt";
-    prompt.textContent = `Looking for table ${state.code}. You will join as soon as the host is there.`;
+    prompt.textContent = `Looking for table ${state.code}. You will join as soon as the host is there. If this is an old link, start a new table.`;
     table.append(prompt);
   } else if (state.mode === "table" || snap?.phase === "lobby") {
     renderLobby(table, snap);
@@ -772,11 +772,16 @@ function render() {
   actions.className = "actions";
 
   if (state.mode === "table") {
-    const copy = document.createElement("button");
-    copy.type = "button";
-    copy.textContent = state.copyNote === "Link copied." ? "Link copied" : "Copy link";
-    copy.addEventListener("click", () => copyLink());
-    actions.append(copy);
+    const first = document.createElement("button");
+    first.type = "button";
+    if (isGuest() && !snap) {
+      first.textContent = "Start a new table";
+      first.addEventListener("click", () => openSharedTable(makeTableCode(), true));
+    } else {
+      first.textContent = state.copyNote === "Link copied." ? "Link copied" : "Copy link";
+      first.addEventListener("click", () => copyLink());
+    }
+    actions.append(first);
     if (isSharedHost() && (!match?.hand || snap?.phase === "lobby")) {
       const dealBtn = document.createElement("button");
       dealBtn.type = "button";
