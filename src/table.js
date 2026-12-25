@@ -1,14 +1,17 @@
 import { chooseBotPlay } from "./bot.js";
 import {
   SEATS,
+  engineSeatFromScreen,
   explainIllegalPlay,
   isLegalPlay,
+  partnerOf,
   playCard,
   screenSeat,
   startHand,
   startMatch,
   suitById,
   teamDoes,
+  teamOf,
   teamTitle,
   viewForSeat,
 } from "./engine.js";
@@ -30,6 +33,15 @@ export function parseTableCode(raw) {
     .replace(/[^A-Z0-9]/g, "")
     .slice(0, 8);
   return code.length >= 4 ? code : null;
+}
+
+export const MAX_NAME = 14;
+
+export function cleanName(raw) {
+  const name = String(raw ?? "")
+    .replace(/[\p{C}\s]+/gu, " ")
+    .trim();
+  return [...name].slice(0, MAX_NAME).join("").trim();
 }
 
 export function createTable({ code, hostId }) {
@@ -59,7 +71,7 @@ function lobbyMessage(table) {
   return `${humans} seated, ${bots} bot${bots === 1 ? "" : "s"}. Deal when you are ready.`;
 }
 
-export function sit(table, playerId, seat, name = "Seated") {
+export function sit(table, playerId, seat, name) {
   if (!Number.isInteger(seat) || seat < 0 || seat > 3) {
     throw new Error("That seat is not on this table.");
   }
@@ -71,8 +83,17 @@ export function sit(table, playerId, seat, name = "Seated") {
     throw new Error("That seat is taken.");
   }
   const seats = table.seats.map((occupant) => (occupant && occupant.id === playerId ? null : occupant));
-  seats[seat] = { id: playerId, name };
+  seats[seat] = { id: playerId, name: cleanName(name) || "Friend" };
   return { ...table, seats, message: lobbyMessage({ ...table, seats }) };
+}
+
+export function rename(table, playerId, name) {
+  const seat = seatOf(table, playerId);
+  const next = cleanName(name);
+  if (seat < 0 || !next) return table;
+  const seats = [...table.seats];
+  seats[seat] = { ...seats[seat], name: next };
+  return { ...table, seats };
 }
 
 export function leave(table, playerId) {
@@ -194,8 +215,15 @@ export function clearShownTrick(table) {
   return { ...table, shownTrick: [], smash: null };
 }
 
-function relativeName(engineSeat, mySeat) {
-  return SEATS[screenSeat(engineSeat, mySeat ?? 0)].name;
+/** The name to show for a seat: "You", the player's name, or the position when a bot plays it. */
+export function seatName(seats, seat, mySeat) {
+  if (seat === mySeat) return "You";
+  return seats[seat]?.name ?? SEATS[screenSeat(seat, mySeat ?? 0)].name;
+}
+
+export function partnerNames(seats, team, mySeat) {
+  const first = teamOf(mySeat ?? 0) === team ? (mySeat ?? 0) : engineSeatFromScreen(1, mySeat ?? 0);
+  return `${seatName(seats, first, mySeat)} and ${seatName(seats, partnerOf(first), mySeat)}`;
 }
 
 export function messageFor(table, playerId) {
@@ -212,7 +240,7 @@ export function messageFor(table, playerId) {
   if (table.shownTrick.length > 0) {
     const finished = hand.completedTricks[hand.completedTricks.length - 1];
     if (finished) {
-      const winner = relativeName(finished.winner, mySeat >= 0 ? mySeat : 0);
+      const winner = seatName(table.seats, finished.winner, mySeat >= 0 ? mySeat : null);
       return `${winner === "You" ? "You win" : `${winner} wins`} the trick for ${teamTitle(finished.team, mySeat >= 0 ? mySeat : 0)}.`;
     }
   }
@@ -223,7 +251,7 @@ export function messageFor(table, playerId) {
     }
     return "Your turn.";
   }
-  return `${relativeName(hand.turn, mySeat >= 0 ? mySeat : 0)} is playing.`;
+  return `${seatName(table.seats, hand.turn, mySeat >= 0 ? mySeat : null)} is playing.`;
 }
 
 export function snapshotFor(table, playerId) {

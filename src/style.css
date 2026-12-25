@@ -881,3 +881,45 @@ noscript a {
 .actions.before-deal {
   margin: 0 0 12px;
 }
+
+.player-name {
+  overflow-wrap: anywhere;
+}
+
+.team-heading {
+  margin: 0;
+  text-align: center;
+  color: var(--gold);
+  font-size: 1rem;
+}
+
+.name-form {
+  width: min(420px, 100%);
+  margin: 24px auto 0;
+  padding: 20px;
+  border: 1px solid rgba(226, 182, 87, 0.4);
+  border-radius: 18px;
+  background: var(--panel);
+}
+
+.name-form label {
+  display: block;
+  margin-bottom: 10px;
+  font-size: 1.25rem;
+}
+
+.name-form input {
+  width: 100%;
+  padding: 12px 14px;
+  border: 2px solid var(--gold);
+  border-radius: 12px;
+  background: #fffdf8;
+  color: var(--ink);
+  font: inherit;
+  font-size: 1.15rem;
+}
+
+.name-form p {
+  margin: 10px 0 0;
+  color: var(--muted);
+}
