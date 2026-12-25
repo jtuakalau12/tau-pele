@@ -7,6 +7,7 @@ import {
   legalPlays,
   screenSeat,
   suitById,
+  teamDoes,
   teamPartners,
   teamTitle,
 } from "./engine.js";
@@ -88,10 +89,10 @@ function turnMessage(snap) {
   const hand = match?.hand;
   if (!hand) return snap?.message || "Deal a hand to begin.";
   if (match.matchWinner !== null) {
-    return `${teamTitle(match.matchWinner, mySeat ?? 0)} wins the match.`;
+    return `${teamDoes(match.matchWinner, "win", mySeat ?? 0)} the match.`;
   }
   if (hand.status === "hand_over") {
-    const subject = `${teamTitle(hand.winner, mySeat ?? 0)} takes`;
+    const subject = teamDoes(hand.winner, "take", mySeat ?? 0);
     return `${subject} the hand, ${hand.teamTricks[hand.winner]} tricks to ${hand.teamTricks[1 - hand.winner]}.`;
   }
   if (mySeat !== null && hand.turn === mySeat && !state.watchOnly) {
@@ -711,8 +712,8 @@ function render() {
       dialog.className = "dialog";
       const title =
         match.matchWinner !== null
-          ? `${teamTitle(match.matchWinner, origin)} wins the match`
-          : `${teamTitle(match.hand.winner, origin)} wins the hand`;
+          ? `${teamDoes(match.matchWinner, "win", origin)} the match`
+          : `${teamDoes(match.hand.winner, "win", origin)} the hand`;
       dialog.innerHTML = `<h2>${title}</h2><p>${snap.message || turnMessage(snap)}</p>`;
       if (isGuest()) {
         const wait = document.createElement("p");
@@ -793,13 +794,16 @@ function render() {
     watch.addEventListener("click", () => newMatch(true));
     actions.append(play, friends, watch);
   }
-  shell.append(actions);
+  // Before the deal the empty table fills a phone screen, so the buttons go above it.
+  const placeAction = (el) => (match?.hand ? shell.append(el) : table.before(el));
+  if (!match?.hand) actions.classList.add("before-deal");
+  placeAction(actions);
 
   if (state.copyNote && state.copyNote !== "Link copied.") {
     const copied = document.createElement("p");
     copied.className = "copy-fallback";
     copied.textContent = state.copyNote;
-    shell.append(copied);
+    placeAction(copied);
   }
 
   const rules = document.createElement("section");

@@ -6,6 +6,7 @@ import {
   mulberry32,
   screenSeat,
   startMatch,
+  teamDoes,
   teamTitle,
   viewForSeat,
 } from "../src/engine.js";
@@ -37,6 +38,8 @@ test("partners stay opposite when the table is turned to a seat", () => {
   assert.equal(screenSeat(3, 1), 2);
   assert.equal(teamTitle(1, 1), "Your team");
   assert.equal(teamTitle(0, 1), "Opponents");
+  assert.equal(`${teamDoes(1, "win", 1)} the hand`, "Your team wins the hand");
+  assert.equal(`${teamDoes(0, "win", 1)} the hand`, "The opponents win the hand");
 });
 
 test("a seated player cannot see the other hands", () => {

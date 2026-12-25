@@ -173,6 +173,11 @@ export function teamTitle(team, mySeat = 0) {
   return team === teamOf(mySeat) ? "Your team" : "Opponents";
 }
 
+/** "Your team wins the hand" or "The opponents win the hand". */
+export function teamDoes(team, verb, mySeat = 0) {
+  return team === teamOf(mySeat) ? `Your team ${verb}s` : `The opponents ${verb}`;
+}
+
 export function teamPartners(team, mySeat = 0) {
   return team === teamOf(mySeat) ? "You and Partner" : "Left and Right";
 }
