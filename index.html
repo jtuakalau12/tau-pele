@@ -5,15 +5,56 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Talamu</title>
     <link rel="icon" href="data:," />
-    <link rel="stylesheet" href="./src/style.css" />
+    <link rel="stylesheet" href="./src/style.css?v=29defbc5f9" />
+    <script type="importmap">
+      {
+        "imports": {
+          "./src/bot.js": "./src/bot.js?v=29defbc5f9",
+          "./src/engine.js": "./src/engine.js?v=29defbc5f9",
+          "./src/net.js": "./src/net.js?v=29defbc5f9",
+          "./src/table.js": "./src/table.js?v=29defbc5f9"
+        }
+      }
+    </script>
+    <script>
+      // Phones without import maps can still mix old and new files. Fetch them all again, once.
+      (function () {
+        var key = "talamu-refetched";
+        var handling = false;
+        window.addEventListener("error", function () {
+          var loading = document.getElementById("loading");
+          if (!loading || handling) return;
+          handling = true;
+          var tried = true;
+          try {
+            tried = sessionStorage.getItem(key) === "1";
+            sessionStorage.setItem(key, "1");
+          } catch (error) {}
+          if (tried) {
+            loading.textContent = "Talamu could not load. Check your internet, then refresh this page.";
+            try {
+              sessionStorage.removeItem(key);
+            } catch (error) {}
+            return;
+          }
+          var files = ["bot", "engine", "net", "table", "ui"].map(function (name) {
+            return fetch("./src/" + name + ".js", { cache: "reload" });
+          });
+          function reload() {
+            location.reload();
+          }
+          Promise.all(files).then(reload, reload);
+        }, true);
+      })();
+    </script>
   </head>
   <body>
     <div id="app">
-      <p>Talamu is loading. If the table does not appear, open <a href="https://jtuakalau12.github.io/tau-pele/">https://jtuakalau12.github.io/tau-pele/</a> and allow JavaScript.</p>
+      <p id="loading">Talamu is loading. If the table does not appear, open <a href="https://jtuakalau12.github.io/tau-pele/">https://jtuakalau12.github.io/tau-pele/</a> and allow JavaScript.</p>
     </div>
     <noscript>
       <p>Talamu needs JavaScript. Open <a href="https://jtuakalau12.github.io/tau-pele/">https://jtuakalau12.github.io/tau-pele/</a> in a browser with JavaScript turned on.</p>
     </noscript>
-    <script type="module" src="./src/ui.js"></script>
+    <script type="module" src="./src/ui.js?v=29defbc5f9"></script>
   </body>
 </html>
