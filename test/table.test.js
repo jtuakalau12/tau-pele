@@ -28,9 +28,10 @@ import {
   snapshotFor,
 } from "../src/table.js";
 
-test("a table code is four letters or digits people can read aloud", () => {
+test("a table code is eight letters or digits, too many to guess", () => {
   const code = makeTableCode();
-  assert.equal(code.length, 4);
+  assert.equal(code.length, 8);
+  assert.equal(parseTableCode(code), code);
   assert.equal(parseTableCode(" pele "), "PELE");
   assert.equal(parseTableCode("ab"), null);
 });

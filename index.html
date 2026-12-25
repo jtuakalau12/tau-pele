@@ -5,14 +5,15 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Talamu</title>
     <link rel="icon" href="data:," />
-    <link rel="stylesheet" href="./src/style.css?v=29defbc5f9" />
+    <link rel="stylesheet" href="./src/style.css?v=3201ee766d" />
     <script type="importmap">
       {
         "imports": {
-          "./src/bot.js": "./src/bot.js?v=29defbc5f9",
-          "./src/engine.js": "./src/engine.js?v=29defbc5f9",
-          "./src/net.js": "./src/net.js?v=29defbc5f9",
-          "./src/table.js": "./src/table.js?v=29defbc5f9"
+          "./src/bot.js": "./src/bot.js?v=3201ee766d",
+          "./src/engine.js": "./src/engine.js?v=3201ee766d",
+          "./src/relay.js": "./src/relay.js?v=3201ee766d",
+          "./src/net.js": "./src/net.js?v=3201ee766d",
+          "./src/table.js": "./src/table.js?v=3201ee766d"
         }
       }
     </script>
@@ -37,7 +38,7 @@
             } catch (error) {}
             return;
           }
-          var files = ["bot", "engine", "net", "table", "ui"].map(function (name) {
+          var files = ["bot", "engine", "net", "relay", "table", "ui"].map(function (name) {
             return fetch("./src/" + name + ".js", { cache: "reload" });
           });
           function reload() {
@@ -55,6 +56,6 @@
     <noscript>
       <p>Talamu needs JavaScript. Open <a href="https://jtuakalau12.github.io/tau-pele/">https://jtuakalau12.github.io/tau-pele/</a> in a browser with JavaScript turned on.</p>
     </noscript>
-    <script type="module" src="./src/ui.js?v=29defbc5f9"></script>
+    <script type="module" src="./src/ui.js?v=3201ee766d"></script>
   </body>
 </html>
