@@ -17,7 +17,7 @@ const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
 export function makeTableCode() {
   let code = "";
-  for (let i = 0; i < 4; i += 1) {
+  for (let i = 0; i < 8; i += 1) {
     code += ALPHABET[Math.floor(Math.random() * ALPHABET.length)];
   }
   return code;

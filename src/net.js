@@ -1,3 +1,5 @@
+import { openRelay } from "./relay.js";
+
 const CHANNEL_PREFIX = "talamu-table-";
 const PEER_PREFIX = "talamu-";
 const HOSTED_PREFIX = "talamu-hosted-";
@@ -5,10 +7,10 @@ const TICK_MS = 2000;
 const RETRY_MS = 6000;
 const HOST_LOST_MS = 7000;
 const GUEST_LOST_MS = 7000;
-const PEER_SOURCES = [
-  "https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js",
-  "https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js",
-];
+const REMEMBERED_MESSAGES = 200;
+const PEER_PATH = "peerjs@1.5.4/dist/peerjs.min.js";
+const RELAY_PATH = "mqtt@5.10.1/dist/mqtt.min.js";
+const TABLE_OPEN = "Your table is open. Send the link, then come back here so friends can join.";
 
 export function localPlayerId() {
   const key = "talamu-player-id";
@@ -24,32 +26,24 @@ export function localPlayerId() {
   }
 }
 
-function loadScript(src) {
+function loadScript(src, name) {
   return new Promise((resolve, reject) => {
-    if (window.Peer) {
-      resolve(window.Peer);
-      return;
-    }
     const script = document.createElement("script");
     script.src = src;
     script.async = true;
-    script.onload = () => (window.Peer ? resolve(window.Peer) : reject(new Error("PeerJS did not load.")));
+    script.onload = () => (window[name] ? resolve(window[name]) : reject(new Error(`${name} did not load.`)));
     script.onerror = () => reject(new Error(`Could not load ${src}`));
     document.head.append(script);
   });
 }
 
-async function loadPeer() {
-  if (window.Peer) return window.Peer;
-  let lastError = null;
-  for (const src of PEER_SOURCES) {
-    try {
-      return await loadScript(src);
-    } catch (error) {
-      lastError = error;
-    }
+async function loadLibrary(name, path) {
+  if (window[name]) return window[name];
+  try {
+    return await loadScript(`https://unpkg.com/${path}`, name);
+  } catch {
+    return loadScript(`https://cdn.jsdelivr.net/npm/${path}`, name);
   }
-  throw lastError ?? new Error("PeerJS did not load.");
 }
 
 /** Tables this tab opened. Kept per tab so a reload resumes hosting, and nobody else can host. */
@@ -85,6 +79,11 @@ export function openTableNetwork({ code, playerId, host, token, onMessage, onSta
   const guestSeenAt = new Map();
   let peer = null;
   let loading = false;
+  let relay = null;
+  let relayLoading = false;
+  let lastSentAt = 0;
+  let lastStateAt = 0;
+  const seen = new Set();
   let guestConn = null;
   let lastHostAt = 0;
   let lastAttemptAt = 0;
@@ -97,10 +96,24 @@ export function openTableNetwork({ code, playerId, host, token, onMessage, onSta
     if (!closed) onStatus(text);
   }
 
+  /** Every message goes out on every path, so copies arrive, and an older table can arrive after a newer one. */
+  function isNew(msg) {
+    if (!msg.at) return true;
+    const id = `${msg.from}:${msg.at}`;
+    if (seen.has(id)) return false;
+    seen.add(id);
+    if (seen.size > REMEMBERED_MESSAGES) seen.delete(seen.values().next().value);
+    if (msg.type !== "state") return true;
+    if (msg.at < lastStateAt) return false;
+    lastStateAt = msg.at;
+    return true;
+  }
+
   function deliver(msg) {
     if (closed || !msg || typeof msg !== "object") return;
     if (msg.from === playerId) return;
     if (msg.to && msg.to !== playerId) return;
+    if (!isNew(msg)) return;
     if (!host && (msg.type === "state" || msg.type === "host-here")) {
       const wasLost = !lastHostAt;
       lastHostAt = Date.now();
@@ -130,7 +143,9 @@ export function openTableNetwork({ code, playerId, host, token, onMessage, onSta
   }
 
   function send(msg) {
-    const packed = { ...msg, from: playerId };
+    lastSentAt = Math.max(lastSentAt + 1, Date.now());
+    const packed = { ...msg, from: playerId, at: lastSentAt };
+    relay?.send(packed);
     try {
       channel.postMessage(packed);
     } catch {
@@ -155,16 +170,10 @@ export function openTableNetwork({ code, playerId, host, token, onMessage, onSta
       deliver(data);
     });
     conn.on("close", () => {
-      const left = connPlayer.get(conn);
+      // The relay may still reach this player, so only silence counts as leaving.
       connections.delete(conn);
       connPlayer.delete(conn);
-      if (conn === guestConn) {
-        guestConn = null;
-        lastHostAt = 0;
-      }
-      // After a reconnect the old connection closes late. The player is still here.
-      const stillHere = [...connPlayer].some(([other, id]) => id === left && other.open);
-      if (left && !stillHere) deliver({ type: "disconnect", from: left });
+      if (conn === guestConn) guestConn = null;
     });
     conn.on("error", () => {});
   }
@@ -183,13 +192,12 @@ export function openTableNetwork({ code, playerId, host, token, onMessage, onSta
     // The same token lets the host take its id back after a reload.
     peer = host ? new Peer(hostPeerId, { debug: 0, token }) : new Peer({ debug: 0 });
     peer.on("open", () => {
-      if (host) status("Your table is open. Send the link.");
+      if (host) status(TABLE_OPEN);
       else tick();
     });
     if (host) peer.on("connection", bindConn);
     peer.on("error", (error) => {
       if (error?.type === "peer-unavailable") lastAttemptAt = Date.now() - RETRY_MS + TICK_MS;
-      if (error?.type === "unavailable-id") status("This table is busy. Trying again…");
     });
   }
 
@@ -200,19 +208,42 @@ export function openTableNetwork({ code, playerId, host, token, onMessage, onSta
     }
     if (loading) return;
     loading = true;
-    loadPeer()
+    loadLibrary("Peer", PEER_PATH)
       .then((Peer) => {
         if (!closed) createPeer(Peer);
       })
-      .catch(() => status("Could not reach the internet. Trying again…"))
+      .catch(() => {
+        if (!relay?.isOpen()) status("Could not reach the internet. Trying again…");
+      })
       .finally(() => {
         loading = false;
       });
   }
 
+  function ensureRelay() {
+    if (relay || relayLoading) return;
+    relayLoading = true;
+    loadLibrary("mqtt", RELAY_PATH)
+      .then((mqtt) => openRelay({ mqtt, code, playerId, onMessage: deliver, onOpen: onRelayOpen }))
+      .then((opened) => {
+        if (closed) opened.close();
+        else relay = opened;
+      })
+      .catch(() => {})
+      .finally(() => {
+        relayLoading = false;
+      });
+  }
+
+  function onRelayOpen() {
+    if (host) status(TABLE_OPEN);
+    tick();
+  }
+
   function tick() {
     if (closed) return;
     ensurePeer();
+    ensureRelay();
     const now = Date.now();
     if (host) {
       dropSilentGuests(now);
@@ -235,7 +266,10 @@ export function openTableNetwork({ code, playerId, host, token, onMessage, onSta
       return;
     }
     // A paused phone can hold a dead socket that still looks open.
-    if (hiddenAt && Date.now() - hiddenAt > 3000 && peer?.open) peer.disconnect();
+    if (hiddenAt && Date.now() - hiddenAt > 3000) {
+      if (peer?.open) peer.disconnect();
+      relay?.refresh();
+    }
     hiddenAt = 0;
     tick();
   }
@@ -243,7 +277,7 @@ export function openTableNetwork({ code, playerId, host, token, onMessage, onSta
   channel.onmessage = (event) => deliver(event.data);
   document.addEventListener("visibilitychange", onVisible);
   const timer = window.setInterval(tick, TICK_MS);
-  status(host ? "Your table is open. Send the link." : "Opening the table…");
+  status(host ? TABLE_OPEN : "Opening the table…");
   tick();
 
   return {
@@ -256,7 +290,10 @@ export function openTableNetwork({ code, playerId, host, token, onMessage, onSta
       document.removeEventListener("visibilitychange", onVisible);
       channel.close();
       // Leaves time for the goodbye to go out.
-      window.setTimeout(() => peer?.destroy(), 300);
+      window.setTimeout(() => {
+        peer?.destroy();
+        relay?.close();
+      }, 300);
     },
   };
 }

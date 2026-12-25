@@ -27,6 +27,8 @@ Anyone can open the public table at https://jtuakalau12.github.io/tau-pele/. No 
 
 GitHub Pages publishes this table from the `main` branch. **Play with bots** still deals a match in that browser only. **Play with friends** seats people who open the same table link. The host tab is the table. If the host switches apps or the page reloads, friends reconnect when the host is back. If the host tab is closed for good, friends need a new link.
 
+Phones connect directly when they can. Many mobile networks block that, so the table also goes through two free public relays (`broker.emqx.io` and `broker.hivemq.com`). Those messages are encrypted with a key made from the table code.
+
 ## Play locally
 
 ```bash
