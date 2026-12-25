@@ -161,6 +161,54 @@ function cloneHand(hand) {
   };
 }
 
+export function screenSeat(engineSeat, mySeat = 0) {
+  return (((engineSeat - mySeat) % 4) + 4) % 4;
+}
+
+export function engineSeatFromScreen(screen, mySeat = 0) {
+  return (screen + mySeat) % 4;
+}
+
+export function teamTitle(team, mySeat = 0) {
+  return team === teamOf(mySeat) ? "Your team" : "Opponents";
+}
+
+export function teamPartners(team, mySeat = 0) {
+  return team === teamOf(mySeat) ? "You and Partner" : "Left and Right";
+}
+
+export function cardCount(hand, seat) {
+  if (!hand) return 0;
+  if (Array.isArray(hand.handCounts)) return hand.handCounts[seat] ?? 0;
+  return hand.hands[seat]?.length ?? 0;
+}
+
+/** Match snapshot for one seat. Other hands are empty; counts stay visible. */
+export function viewForSeat(match, seat) {
+  if (!match) return null;
+  const rest = {
+    dealer: match.dealer,
+    handsWon: [...match.handsWon],
+    handNumber: match.handNumber,
+    matchWinner: match.matchWinner,
+  };
+  if (!match.hand) return { ...rest, hand: null };
+  const cloned = cloneHand(match.hand);
+  const handCounts = cloned.hands.map((cards) => cards.length);
+  const hands = [[], [], [], []];
+  if (Number.isInteger(seat) && seat >= 0 && seat <= 3) {
+    hands[seat] = cloned.hands[seat];
+  }
+  return {
+    ...rest,
+    hand: {
+      ...cloned,
+      hands,
+      handCounts,
+    },
+  };
+}
+
 export function ledSuit(hand) {
   return hand.currentTrick[0]?.card.suit ?? null;
 }

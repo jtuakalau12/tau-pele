@@ -1,30 +1,121 @@
 import {
   SEATS,
-  TEAM_NAMES,
+  cardCount,
+  engineSeatFromScreen,
   explainIllegalPlay,
   isLegalPlay,
   legalPlays,
-  playCard,
-  startHand,
-  startMatch,
+  screenSeat,
   suitById,
+  teamPartners,
+  teamTitle,
 } from "./engine.js";
-import { chooseBotPlay } from "./bot.js";
+import { localPlayerId, openTableNetwork } from "./net.js";
+import {
+  clearShownTrick,
+  createTable,
+  deal,
+  isBotTurn,
+  leave,
+  makeTableCode,
+  newMatchAtTable,
+  nextHandAtTable,
+  parseTableCode,
+  playAtTable,
+  playBot,
+  sit,
+  snapshotFor,
+} from "./table.js";
 
 const app = document.querySelector("#app");
 
 const state = {
-  match: null,
-  message: "Deal a hand to begin.",
-  busy: false,
+  mode: "solo",
+  role: null,
+  playerId: "solo",
+  table: null,
+  snapshot: null,
   watchOnly: false,
+  busy: false,
   timer: null,
-  shownTrick: [],
-  smash: null,
+  net: null,
+  code: null,
+  netStatus: "",
+  copyNote: "",
 };
 
-function seatClass(seat) {
-  return ["you", "left", "partner", "right"][seat];
+function closeNet() {
+  try {
+    state.net?.close();
+  } catch {
+    /* ignore */
+  }
+  state.net = null;
+}
+
+function clearTimer() {
+  if (state.timer) {
+    window.clearTimeout(state.timer);
+    state.timer = null;
+  }
+}
+
+function isSharedHost() {
+  return state.mode === "table" && state.role === "host";
+}
+
+function isGuest() {
+  return state.mode === "table" && state.role === "guest";
+}
+
+function currentSnap() {
+  if (isGuest()) return state.snapshot;
+  if (state.table) return snapshotFor(state.table, state.playerId);
+  return null;
+}
+
+function mySeatOf(snap) {
+  return snap?.mySeat ?? null;
+}
+
+function relativeName(engineSeat, mySeat) {
+  return SEATS[screenSeat(engineSeat, mySeat ?? 0)].name;
+}
+
+function turnMessage(snap) {
+  const match = snap?.match;
+  const mySeat = mySeatOf(snap);
+  const hand = match?.hand;
+  if (!hand) return snap?.message || "Deal a hand to begin.";
+  if (match.matchWinner !== null) {
+    return `${teamTitle(match.matchWinner, mySeat ?? 0)} wins the match.`;
+  }
+  if (hand.status === "hand_over") {
+    const subject = `${teamTitle(hand.winner, mySeat ?? 0)} takes`;
+    return `${subject} the hand, ${hand.teamTricks[hand.winner]} tricks to ${hand.teamTricks[1 - hand.winner]}.`;
+  }
+  if (mySeat !== null && hand.turn === mySeat && !state.watchOnly) {
+    const lanu = suitById(hand.lanu);
+    if (hand.currentTrick.length === 0) {
+      return `Your lead. Lanu is ${lanu.name}, and you may lead it.`;
+    }
+    return "Your turn.";
+  }
+  return `${relativeName(hand.turn, mySeat)} is playing.`;
+}
+
+function visibleTrick(hand, snap) {
+  if (snap?.shownTrick?.length > 0) return snap.shownTrick;
+  return hand.currentTrick;
+}
+
+function collectedTricks(hand, snap) {
+  if (snap?.shownTrick?.length > 0) return hand.completedTricks.slice(0, -1);
+  return hand.completedTricks;
+}
+
+function seatClass(screen) {
+  return ["you", "left", "partner", "right"][screen];
 }
 
 function cardFace(card, lanu, extraClass = "") {
@@ -67,49 +158,16 @@ function renderBacks(count) {
   return wrap;
 }
 
-function teamWins(team, prize) {
-  return team === 0 ? `Your team wins the ${prize}.` : `The opponents win the ${prize}.`;
-}
-
-function turnMessage(match) {
-  const hand = match.hand;
-  if (!hand) return "Deal a hand to begin.";
-  if (match.matchWinner !== null) {
-    return teamWins(match.matchWinner, "match");
-  }
-  if (hand.status === "hand_over") {
-    const subject = hand.winner === 0 ? "Your team takes" : "The opponents take";
-    return `${subject} the hand, ${hand.teamTricks[hand.winner]} tricks to ${hand.teamTricks[1 - hand.winner]}.`;
-  }
-  if (hand.turn === 0 && !state.watchOnly) {
-    const lanu = suitById(hand.lanu);
-    if (hand.currentTrick.length === 0) {
-      return `Your lead. Lanu is ${lanu.name}, and you may lead it.`;
-    }
-    return "Your turn.";
-  }
-  const name = SEATS[hand.turn].name;
-  return name === "You" ? "You are playing." : `${name} is playing.`;
-}
-
-function visibleTrick(hand) {
-  if (state.shownTrick.length > 0) return state.shownTrick;
-  return hand.currentTrick;
-}
-
-function collectedTricks(hand) {
-  if (state.shownTrick.length > 0) return hand.completedTricks.slice(0, -1);
-  return hand.completedTricks;
-}
-
-function renderWonTricks(hand, seat) {
-  const won = collectedTricks(hand).filter((trick) => trick.winner === seat);
+function renderWonTricks(hand, engineSeat, snap) {
+  const won = collectedTricks(hand, snap).filter((trick) => trick.winner === engineSeat);
   const pile = document.createElement("div");
   pile.className = "won-tricks";
-  pile.setAttribute("aria-label", `${SEATS[seat].name} has won ${won.length} ${won.length === 1 ? "trick" : "tricks"}`);
-
+  const name = relativeName(engineSeat, mySeatOf(snap));
+  pile.setAttribute(
+    "aria-label",
+    `${name} has won ${won.length} ${won.length === 1 ? "trick" : "tricks"}`,
+  );
   if (won.length === 0) return pile;
-
   for (const trick of won) {
     const stack = document.createElement("div");
     stack.className = "won-trick";
@@ -128,8 +186,411 @@ function renderWonTricks(hand, seat) {
   return pile;
 }
 
+function isSmashPlay(play, smash) {
+  return Boolean(
+    smash &&
+      smash.seat === play.seat &&
+      smash.rank === play.card.rank &&
+      smash.suit === play.card.suit,
+  );
+}
+
+function tableLink(code) {
+  const url = new URL(window.location.href);
+  url.hash = "";
+  url.search = "";
+  url.searchParams.set("table", code);
+  return url.toString();
+}
+
+function clearTableParam() {
+  const url = new URL(window.location.href);
+  url.searchParams.delete("table");
+  const search = url.searchParams.toString();
+  history.replaceState({}, "", `${url.pathname}${search ? `?${search}` : ""}`);
+}
+
+function publish() {
+  if (isSharedHost() && state.net && state.table) {
+    const ids = new Set([state.playerId, ...state.table.seats.filter(Boolean).map((seat) => seat.id)]);
+    for (const occupant of state.table.seats) {
+      if (occupant) ids.add(occupant.id);
+    }
+    for (const id of state.knownPlayers ?? []) ids.add(id);
+    for (const id of ids) {
+      if (id === state.playerId) continue;
+      state.net.send({ type: "state", to: id, snapshot: snapshotFor(state.table, id) });
+    }
+  }
+  render();
+}
+
+function rememberPlayer(id) {
+  if (!id) return;
+  if (!state.knownPlayers) state.knownPlayers = new Set();
+  state.knownPlayers.add(id);
+}
+
+async function copyLink() {
+  if (!state.code) return;
+  const link = tableLink(state.code);
+  try {
+    await navigator.clipboard.writeText(link);
+    state.copyNote = "Link copied.";
+  } catch {
+    state.copyNote = link;
+  }
+  render();
+}
+
+function leaveSharedTable() {
+  clearTimer();
+  closeNet();
+  clearTableParam();
+  state.mode = "solo";
+  state.role = null;
+  state.playerId = "solo";
+  state.table = null;
+  state.snapshot = null;
+  state.code = null;
+  state.netStatus = "";
+  state.copyNote = "";
+  state.knownPlayers = new Set();
+  state.busy = false;
+  state.watchOnly = false;
+  render();
+}
+
+function onRole(role) {
+  state.role = role;
+  if (role === "host") {
+    if (!state.table || state.table.code !== state.code) {
+      state.table = createTable({ code: state.code, hostId: state.playerId });
+      state.table = sit(state.table, state.playerId, 0, "Host");
+    }
+    state.netStatus = "Your table is open. Send the link.";
+    publish();
+    return;
+  }
+  if (role === "guest") {
+    state.table = null;
+    if (state.net) state.net.send({ type: "hello" });
+  }
+  render();
+}
+
+function onNetMessage(msg) {
+  if (msg.type === "state" && isGuest()) {
+    if (msg.to === "*" && state.snapshot?.mySeat !== null && state.snapshot?.mySeat !== undefined) {
+      return;
+    }
+    const next = msg.snapshot;
+    const key = JSON.stringify({
+      phase: next?.phase,
+      mySeat: next?.mySeat,
+      message: next?.message,
+      turn: next?.match?.hand?.turn,
+      status: next?.match?.hand?.status,
+      trick: next?.match?.hand?.currentTrick,
+      shown: next?.shownTrick,
+      seats: next?.seats,
+      smash: next?.smash,
+    });
+    if (state.snapshotKey === key) return;
+    state.snapshotKey = key;
+    state.snapshot = next;
+    if (!state.netStatus || state.netStatus.startsWith("Opening") || state.netStatus.startsWith("Waiting") || state.netStatus.startsWith("Looking") || state.netStatus.startsWith("Connected")) {
+      state.netStatus = "";
+    }
+    render();
+    return;
+  }
+  if (msg.type === "error" && isGuest()) {
+    if (state.snapshot) state.snapshot = { ...state.snapshot, message: msg.message };
+    else state.netStatus = msg.message;
+    render();
+    return;
+  }
+  if (!isSharedHost() || !state.table) return;
+  if (msg.type === "hello") {
+    rememberPlayer(msg.from);
+    if (state.net && state.table) {
+      state.net.send({ type: "state", to: msg.from, snapshot: snapshotFor(state.table, msg.from) });
+    }
+    return;
+  }
+  if (msg.type === "host-here") return;
+  if (msg.type === "sit") {
+    rememberPlayer(msg.from);
+    try {
+      state.table = sit(state.table, msg.from, msg.seat, "Seated");
+      publish();
+    } catch (error) {
+      state.net.send({ type: "error", to: msg.from, message: error.message });
+    }
+    return;
+  }
+  if (msg.type === "play") {
+    try {
+      const result = playAtTable(state.table, msg.from, msg.card);
+      state.table = result.table;
+      afterPlay(result.trickJustFinished);
+    } catch (error) {
+      state.net.send({ type: "error", to: msg.from, message: error.message });
+    }
+    return;
+  }
+  if (msg.type === "disconnect") {
+    if (!msg.from) return;
+    state.table = leave(state.table, msg.from);
+    state.knownPlayers?.delete(msg.from);
+    if (state.table.phase === "playing") scheduleBots();
+    else publish();
+  }
+}
+
+async function openSharedTable(code, preferHost) {
+  clearTimer();
+  closeNet();
+  state.mode = "table";
+  state.role = null;
+  state.playerId = localPlayerId();
+  state.code = code;
+  state.table = null;
+  state.snapshot = null;
+  state.watchOnly = false;
+  state.busy = false;
+  state.copyNote = "";
+  state.knownPlayers = new Set();
+  state.netStatus = "Opening the table…";
+  history.replaceState({}, "", tableLink(code));
+  render();
+  state.net = await openTableNetwork({
+    code,
+    playerId: state.playerId,
+    preferHost,
+    onMessage: onNetMessage,
+    onStatus: (text) => {
+      state.netStatus = text;
+      render();
+    },
+    onRole,
+  });
+  if (state.net.isHost()) onRole("host");
+}
+
+function hostDeal() {
+  if (!isSharedHost() || !state.table) return;
+  try {
+    state.table = deal(state.table);
+    state.table.message = turnMessage(snapshotFor(state.table, state.playerId));
+    state.busy = false;
+    scheduleBots();
+  } catch (error) {
+    state.table.message = error.message;
+    publish();
+  }
+}
+
+function afterPlay(trickJustFinished) {
+  const snap = snapshotFor(state.table, state.playerId);
+  const mySeat = mySeatOf(snap);
+  if (trickJustFinished) {
+    const finished = state.table.match.hand.completedTricks.at(-1);
+    const winner = relativeName(finished.winner, mySeat);
+    state.table.message = `${winner === "You" ? "You win" : `${winner} wins`} the trick for ${teamTitle(finished.team, mySeat ?? 0)}.`;
+    state.busy = true;
+    publish();
+    state.timer = window.setTimeout(() => {
+      state.table = clearShownTrick(state.table);
+      if (state.table.match.hand.status !== "playing") {
+        state.busy = false;
+        state.table.message = turnMessage(snapshotFor(state.table, state.playerId));
+        publish();
+        return;
+      }
+      scheduleBots();
+    }, 1100);
+    return;
+  }
+  state.table.message = turnMessage(snapshotFor(state.table, state.playerId));
+  scheduleBots();
+}
+
+function scheduleBots() {
+  clearTimer();
+  if (!state.table || isGuest()) {
+    render();
+    return;
+  }
+  const hand = state.table.match?.hand;
+  if (!hand || hand.status !== "playing") {
+    state.busy = false;
+    state.table.message = turnMessage(snapshotFor(state.table, state.playerId));
+    publish();
+    return;
+  }
+  if (state.table.shownTrick.length > 0) {
+    publish();
+    return;
+  }
+  if (!isBotTurn(state.table)) {
+    state.busy = false;
+    state.table.message = turnMessage(snapshotFor(state.table, state.playerId));
+    publish();
+    return;
+  }
+  state.busy = true;
+  state.table.message = turnMessage(snapshotFor(state.table, state.playerId));
+  publish();
+  state.timer = window.setTimeout(() => {
+    try {
+      const result = playBot(state.table);
+      state.table = result.table;
+      afterPlay(result.trickJustFinished);
+    } catch (error) {
+      state.busy = false;
+      state.table.message = error.message;
+      publish();
+    }
+  }, 650);
+}
+
+function onHumanPlay(card) {
+  const snap = currentSnap();
+  const match = snap?.match;
+  const mySeat = mySeatOf(snap);
+  const hand = match?.hand;
+  if (!hand || mySeat === null || state.watchOnly) return;
+  if (snap.shownTrick?.length > 0) return;
+  if (isGuest()) {
+    if (!isLegalPlay(hand, mySeat, card)) {
+      state.snapshot = { ...snap, message: explainIllegalPlay(hand, mySeat, card) };
+      render();
+      return;
+    }
+    state.net?.send({ type: "play", card });
+    return;
+  }
+  if (state.busy) return;
+  try {
+    const result = playAtTable(state.table, state.playerId, card);
+    state.table = result.table;
+    afterPlay(result.trickJustFinished);
+  } catch (error) {
+    state.table.message = error.message;
+    publish();
+  }
+}
+
+function onSit(seat) {
+  if (isGuest()) {
+    state.net?.send({ type: "sit", seat });
+    return;
+  }
+  if (!state.table || state.table.phase !== "lobby") return;
+  try {
+    state.table = sit(state.table, state.playerId, seat, state.mode === "table" ? "Host" : "You");
+    publish();
+  } catch (error) {
+    state.table.message = error.message;
+    publish();
+  }
+}
+
+function newMatch(watchOnly) {
+  clearTimer();
+  closeNet();
+  clearTableParam();
+  state.mode = "solo";
+  state.role = "host";
+  state.playerId = "solo";
+  state.watchOnly = watchOnly;
+  state.snapshot = null;
+  state.code = null;
+  state.netStatus = "";
+  state.copyNote = "";
+  state.knownPlayers = new Set();
+  state.busy = false;
+  state.table = createTable({ code: null, hostId: "solo" });
+  if (!watchOnly) state.table = sit(state.table, "solo", 0, "You");
+  state.table = deal(state.table);
+  state.table.message = turnMessage(snapshotFor(state.table, "solo"));
+  scheduleBots();
+}
+
+function nextHand() {
+  if (isGuest() || !state.table) return;
+  clearTimer();
+  try {
+    if (state.table.match?.matchWinner !== null) {
+      state.table = newMatchAtTable(state.table);
+    } else {
+      state.table = nextHandAtTable(state.table);
+    }
+    state.table.message = turnMessage(snapshotFor(state.table, state.playerId));
+    state.busy = false;
+    scheduleBots();
+  } catch (error) {
+    state.table.message = error.message;
+    publish();
+  }
+}
+
+function renderLobby(tableEl, snap) {
+  const seats = snap?.seats ?? [null, null, null, null];
+  const mySeat = mySeatOf(snap);
+  const grid = document.createElement("div");
+  grid.className = "lobby";
+  const title = document.createElement("p");
+  title.className = "lobby-lead";
+  title.textContent = state.code
+    ? "Send the link. Sit any seats. Empty seats play as bots."
+    : "Choose Play with friends to open a table.";
+  grid.append(title);
+  const slots = document.createElement("div");
+  slots.className = "lobby-grid";
+  for (const seat of SEATS) {
+    const slot = document.createElement("div");
+    slot.className = `seat-slot ${seatClass(seat.id)}`;
+    const occupant = seats[seat.id];
+    const mine = occupant && occupant.id === state.playerId;
+    const label = document.createElement("div");
+    label.className = "seat-name";
+    const pill = occupant ? (mine ? "Your seat" : "Seated") : "Bot";
+    label.innerHTML = `<span>${seat.name}</span><span class="team-pill">${pill}</span>`;
+    slot.append(label);
+    const action = document.createElement("button");
+    action.type = "button";
+    if (occupant && !mine) {
+      action.disabled = true;
+      action.textContent = "Taken";
+    } else if (mine) {
+      action.className = "secondary";
+      action.textContent = "Your seat";
+      action.disabled = true;
+    } else {
+      action.textContent = "Sit here";
+      action.addEventListener("click", () => onSit(seat.id));
+    }
+    slot.append(action);
+    slots.append(slot);
+  }
+  grid.append(slots);
+  if (mySeat !== null) {
+    const note = document.createElement("p");
+    note.className = "lobby-note";
+    note.textContent = "The table turns so your seat is at the bottom once the hand is dealt.";
+    grid.append(note);
+  }
+  tableEl.append(grid);
+}
+
 function render() {
-  const match = state.match;
+  const snap = currentSnap();
+  const match = snap?.match;
+  const mySeat = mySeatOf(snap);
+  const origin = mySeat ?? 0;
   app.innerHTML = "";
 
   const shell = document.createElement("div");
@@ -153,6 +614,8 @@ function render() {
       <strong class="${lanu.color}">${lanu.symbol} ${lanu.name}</strong>
       <span>Priority suit — lanu may be led</span>
     `;
+  } else if (state.code) {
+    lanuBanner.innerHTML = `<span>Table</span><strong>${state.code}</strong><span>Keep this tab open</span>`;
   } else {
     lanuBanner.innerHTML = `<span>Lanu</span><strong>Waiting for the deal</strong>`;
   }
@@ -161,36 +624,46 @@ function render() {
 
   const message = document.createElement("p");
   message.className = "message";
-  message.textContent = state.message;
+  message.textContent = snap?.message || state.netStatus || "Deal a hand to begin.";
   shell.append(message);
+
+  if (state.netStatus && snap?.message && state.netStatus !== snap.message) {
+    const net = document.createElement("p");
+    net.className = "net-status";
+    net.textContent = state.netStatus;
+    shell.append(net);
+  }
 
   const table = document.createElement("section");
   table.className = "table";
   table.setAttribute("aria-label", "Talamu table");
 
   if (match?.hand) {
-    for (const seat of SEATS) {
+    for (const screen of [0, 1, 2, 3]) {
+      const engine = engineSeatFromScreen(screen, origin);
       const seatEl = document.createElement("div");
-      seatEl.className = `seat ${seatClass(seat.id)}`;
-
+      seatEl.className = `seat ${seatClass(screen)}`;
+      const occupant = snap.seats?.[engine];
+      const waiting =
+        match.hand.status === "playing" && match.hand.turn === engine && (!snap.shownTrick || snap.shownTrick.length === 0);
       const name = document.createElement("div");
-      const waiting = match.hand.status === "playing" && match.hand.turn === seat.id && state.shownTrick.length === 0;
       name.className = `seat-name${waiting ? " active" : ""}`;
-      name.innerHTML = `<span>${seat.name}</span><span class="team-pill">${TEAM_NAMES[seat.team]}</span>`;
-      const pile = renderWonTricks(match.hand, seat.id);
+      const mine = occupant && occupant.id === state.playerId;
+      const who = occupant ? (mine ? "" : "Seated") : "Bot";
+      const pill = who ? `${who} · ${teamTitle(SEATS[engine].team, origin)}` : teamTitle(SEATS[engine].team, origin);
+      name.innerHTML = `<span>${SEATS[screen].name}</span><span class="team-pill">${pill}</span>`;
+      const pile = renderWonTricks(match.hand, engine, snap);
       let cards;
-      if (seat.id === 0 && !state.watchOnly) {
+      if (screen === 0 && mySeat !== null && !state.watchOnly) {
         cards = document.createElement("div");
         cards.className = "hand";
-        const legal = new Set(
-          legalPlays(match.hand, 0).map((card) => `${card.rank}${card.suit}`),
-        );
-        for (const card of match.hand.hands[0]) {
-          const playable =
-            match.hand.status === "playing" &&
-            match.hand.turn === 0 &&
-            !state.busy &&
-            state.shownTrick.length === 0;
+        const legal = new Set(legalPlays(match.hand, mySeat).map((card) => `${card.rank}${card.suit}`));
+        const playable =
+          match.hand.status === "playing" &&
+          match.hand.turn === mySeat &&
+          !state.busy &&
+          (!snap.shownTrick || snap.shownTrick.length === 0);
+        for (const card of match.hand.hands[mySeat]) {
           cards.append(
             cardButton(card, {
               playable,
@@ -201,16 +674,16 @@ function render() {
           );
         }
       } else {
-        cards = renderBacks(match.hand.hands[seat.id].length);
+        cards = renderBacks(cardCount(match.hand, engine));
       }
 
-      if (seat.id === 0 || seat.id === 2) {
-        if (seat.id === 0) seatEl.append(pile, name, cards);
+      if (screen === 0 || screen === 2) {
+        if (screen === 0) seatEl.append(pile, name, cards);
         else seatEl.append(name, cards, pile);
       } else {
         const row = document.createElement("div");
         row.className = "seat-row";
-        if (seat.id === 1) row.append(cards, pile);
+        if (screen === 1) row.append(cards, pile);
         else row.append(pile, cards);
         seatEl.append(name, row);
       }
@@ -220,10 +693,10 @@ function render() {
     const trick = document.createElement("div");
     trick.className = "trick";
     let smashShown = false;
-    for (const play of visibleTrick(match.hand)) {
+    for (const play of visibleTrick(match.hand, snap)) {
       const slot = document.createElement("div");
-      slot.className = `played ${seatClass(play.seat)}`;
-      const smash = isSmashPlay(play);
+      slot.className = `played ${seatClass(screenSeat(play.seat, origin))}`;
+      const smash = isSmashPlay(play, snap.smash);
       slot.append(cardFace(play.card, match.hand.lanu, smash ? "smash" : ""));
       if (smash) smashShown = true;
       trick.append(slot);
@@ -231,33 +704,36 @@ function render() {
     table.append(trick);
     if (smashShown) table.classList.add("smash-hit");
 
-    if (match.hand.status === "hand_over" && state.shownTrick.length === 0) {
+    if (match.hand.status === "hand_over" && (!snap.shownTrick || snap.shownTrick.length === 0)) {
       const overlay = document.createElement("div");
       overlay.className = "overlay";
       const dialog = document.createElement("div");
       dialog.className = "dialog";
       const title =
         match.matchWinner !== null
-          ? teamWins(match.matchWinner, "match").replace(/\.$/, "")
-          : teamWins(match.hand.winner, "hand").replace(/\.$/, "");
-      dialog.innerHTML = `<h2>${title}</h2><p>${state.message}</p>`;
-      const again = document.createElement("button");
-      again.type = "button";
-      again.textContent = match.matchWinner !== null ? "New match" : "Next hand";
-      again.addEventListener("click", () => {
-        if (match.matchWinner !== null) newMatch(state.watchOnly);
-        else nextHand();
-      });
-      dialog.append(again);
+          ? `${teamTitle(match.matchWinner, origin)} wins the match`
+          : `${teamTitle(match.hand.winner, origin)} wins the hand`;
+      dialog.innerHTML = `<h2>${title}</h2><p>${snap.message || turnMessage(snap)}</p>`;
+      if (isGuest()) {
+        const wait = document.createElement("p");
+        wait.textContent = "Waiting for the host to deal.";
+        dialog.append(wait);
+      } else {
+        const again = document.createElement("button");
+        again.type = "button";
+        again.textContent = match.matchWinner !== null ? "New match" : "Next hand";
+        again.addEventListener("click", () => nextHand());
+        dialog.append(again);
+      }
       overlay.append(dialog);
       table.append(overlay);
     }
-  }
-
-  if (!match?.hand) {
+  } else if (state.mode === "table" || snap?.phase === "lobby") {
+    renderLobby(table, snap);
+  } else {
     const prompt = document.createElement("p");
     prompt.className = "table-prompt";
-    prompt.textContent = "Choose Play with bots to deal the first hand.";
+    prompt.textContent = "Choose Play with bots, or Play with friends to share a table.";
     table.append(prompt);
   }
 
@@ -271,7 +747,7 @@ function render() {
     const score = document.createElement("div");
     score.className = "score";
     score.innerHTML = `
-      <div>${TEAM_NAMES[team]} · partners ${team === 0 ? "You and Partner" : "Left and Right"}</div>
+      <div>${teamTitle(team, origin)} · partners ${teamPartners(team, origin)}</div>
       <strong>${tricks[team]} ${tricks[team] === 1 ? "trick" : "tricks"}</strong>
       <div>${handsWon[team]} hands · first to 7 tricks wins the hand, first to 3 hands wins the match</div>
     `;
@@ -281,17 +757,50 @@ function render() {
 
   const actions = document.createElement("div");
   actions.className = "actions";
-  const play = document.createElement("button");
-  play.type = "button";
-  play.textContent = "Play with bots";
-  play.addEventListener("click", () => newMatch(false));
-  const watch = document.createElement("button");
-  watch.type = "button";
-  watch.className = "secondary";
-  watch.textContent = "Watch four bots";
-  watch.addEventListener("click", () => newMatch(true));
-  actions.append(play, watch);
+
+  if (state.mode === "table") {
+    const copy = document.createElement("button");
+    copy.type = "button";
+    copy.textContent = state.copyNote === "Link copied." ? "Link copied" : "Copy link";
+    copy.addEventListener("click", () => copyLink());
+    actions.append(copy);
+    if (isSharedHost() && (!match?.hand || snap?.phase === "lobby")) {
+      const dealBtn = document.createElement("button");
+      dealBtn.type = "button";
+      dealBtn.textContent = "Deal";
+      dealBtn.addEventListener("click", () => hostDeal());
+      actions.append(dealBtn);
+    }
+    const leaveBtn = document.createElement("button");
+    leaveBtn.type = "button";
+    leaveBtn.className = "secondary";
+    leaveBtn.textContent = "Leave table";
+    leaveBtn.addEventListener("click", () => leaveSharedTable());
+    actions.append(leaveBtn);
+  } else {
+    const play = document.createElement("button");
+    play.type = "button";
+    play.textContent = "Play with bots";
+    play.addEventListener("click", () => newMatch(false));
+    const friends = document.createElement("button");
+    friends.type = "button";
+    friends.textContent = "Play with friends";
+    friends.addEventListener("click", () => openSharedTable(makeTableCode(), true));
+    const watch = document.createElement("button");
+    watch.type = "button";
+    watch.className = "secondary";
+    watch.textContent = "Watch four bots";
+    watch.addEventListener("click", () => newMatch(true));
+    actions.append(play, friends, watch);
+  }
   shell.append(actions);
+
+  if (state.copyNote && state.copyNote !== "Link copied.") {
+    const copied = document.createElement("p");
+    copied.className = "copy-fallback";
+    copied.textContent = state.copyNote;
+    shell.append(copied);
+  }
 
   const rules = document.createElement("section");
   rules.className = "rules";
@@ -299,6 +808,8 @@ function render() {
     <h2>How this table plays</h2>
     <ul>
       <li>Four players, partners sitting opposite: You with Partner, Left with Right.</li>
+      <li>Play with friends opens a table. Send the link. Empty seats play as bots.</li>
+      <li>The person who opens the table should keep that tab open. Friends join from their own phones.</li>
       <li>The deck is shuffled and each player gets 13 cards: 2 through 10, jack, queen, king, ace.</li>
       <li>One suit is chosen at random. That lanu is the priority suit and beats every other suit.</li>
       <li>Follow the led suit if you can. If you cannot, play any card, including lanu.</li>
@@ -312,127 +823,11 @@ function render() {
   shell.append(rules);
 
   app.append(shell);
-  state.smash = null;
 }
 
-function clearTimer() {
-  if (state.timer) {
-    clearTimeout(state.timer);
-    state.timer = null;
-  }
-}
-
-function noteLanuPlay(seat, card, lanu) {
-  state.smash = card.suit === lanu ? { seat, rank: card.rank, suit: card.suit } : null;
-}
-
-function isSmashPlay(play) {
-  const smash = state.smash;
-  return Boolean(
-    smash &&
-      smash.seat === play.seat &&
-      smash.rank === play.card.rank &&
-      smash.suit === play.card.suit,
-  );
-}
-
-function afterPlay(previousTrickCount) {
-  const hand = state.match.hand;
-  const trickJustFinished = hand.completedTricks.length > previousTrickCount;
-  if (trickJustFinished) {
-    const finished = hand.completedTricks[hand.completedTricks.length - 1];
-    state.shownTrick = finished.plays;
-    state.busy = true;
-    const winner = SEATS[finished.winner].name;
-    state.message = `${winner === "You" ? "You win" : `${winner} wins`} the trick for ${TEAM_NAMES[finished.team]}.`;
-    render();
-    state.timer = setTimeout(() => {
-      state.shownTrick = [];
-      state.message = turnMessage(state.match);
-      if (state.match.hand.status !== "playing") {
-        state.busy = false;
-        render();
-        return;
-      }
-      scheduleBots();
-    }, 1100);
-    return;
-  }
-  state.message = turnMessage(state.match);
-  scheduleBots();
-}
-
-function scheduleBots() {
-  clearTimer();
-  const hand = state.match?.hand;
-  if (!hand || hand.status !== "playing") {
-    state.busy = false;
-    if (state.match) state.message = turnMessage(state.match);
-    render();
-    return;
-  }
-  const humanTurn = hand.turn === 0 && !state.watchOnly;
-  if (humanTurn) {
-    state.busy = false;
-    state.message = turnMessage(state.match);
-    render();
-    return;
-  }
-  state.busy = true;
-  state.message = turnMessage(state.match);
+const pendingCode = parseTableCode(new URLSearchParams(window.location.search).get("table"));
+if (pendingCode) {
+  openSharedTable(pendingCode, false);
+} else {
   render();
-  state.timer = setTimeout(() => {
-    try {
-      const previousTrickCount = state.match.hand.completedTricks.length;
-      const seat = state.match.hand.turn;
-      const lanu = state.match.hand.lanu;
-      const card = chooseBotPlay(state.match.hand);
-      state.match = playCard(state.match, seat, card);
-      noteLanuPlay(seat, card, lanu);
-      afterPlay(previousTrickCount);
-    } catch (error) {
-      state.busy = false;
-      state.message = error.message;
-      render();
-    }
-  }, 650);
 }
-
-function onHumanPlay(card) {
-  const hand = state.match?.hand;
-  if (!hand || state.busy || state.watchOnly || state.shownTrick.length > 0) return;
-  if (!isLegalPlay(hand, 0, card)) {
-    state.message = explainIllegalPlay(hand, 0, card);
-    render();
-    return;
-  }
-  const previousTrickCount = hand.completedTricks.length;
-  state.match = playCard(state.match, 0, card);
-  noteLanuPlay(0, card, hand.lanu);
-  afterPlay(previousTrickCount);
-}
-
-function newMatch(watchOnly) {
-  clearTimer();
-  state.watchOnly = watchOnly;
-  state.shownTrick = [];
-  state.smash = null;
-  state.match = startMatch();
-  state.message = turnMessage(state.match);
-  state.busy = false;
-  render();
-  scheduleBots();
-}
-
-function nextHand() {
-  clearTimer();
-  state.shownTrick = [];
-  state.smash = null;
-  state.match = startHand(state.match);
-  state.message = turnMessage(state.match);
-  state.busy = false;
-  render();
-  scheduleBots();
-}
-
-render();
