@@ -8,6 +8,7 @@ import {
   startHand,
   startMatch,
   suitById,
+  teamDoes,
   teamTitle,
   viewForSeat,
 } from "./engine.js";
@@ -187,10 +188,10 @@ export function messageFor(table, playerId) {
   const hand = match?.hand;
   if (!hand) return table.message;
   if (match.matchWinner !== null && table.shownTrick.length === 0) {
-    return `${teamTitle(match.matchWinner, mySeat >= 0 ? mySeat : 0)} wins the match.`;
+    return `${teamDoes(match.matchWinner, "win", mySeat >= 0 ? mySeat : 0)} the match.`;
   }
   if (hand.status === "hand_over" && table.shownTrick.length === 0) {
-    return `${teamTitle(hand.winner, mySeat >= 0 ? mySeat : 0)} takes the hand, ${hand.teamTricks[hand.winner]} tricks to ${hand.teamTricks[1 - hand.winner]}.`;
+    return `${teamDoes(hand.winner, "take", mySeat >= 0 ? mySeat : 0)} the hand, ${hand.teamTricks[hand.winner]} tricks to ${hand.teamTricks[1 - hand.winner]}.`;
   }
   if (table.shownTrick.length > 0) {
     const finished = hand.completedTricks[hand.completedTricks.length - 1];

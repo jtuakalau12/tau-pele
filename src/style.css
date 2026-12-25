@@ -877,3 +877,7 @@ noscript a {
     height: 28px;
   }
 }
+
+.actions.before-deal {
+  margin: 0 0 12px;
+}
