@@ -5,6 +5,7 @@ import {
   explainIllegalPlay,
   isLegalPlay,
   legalPlays,
+  screenSeat,
   suitById,
   teamDoes,
   teamTitle,
